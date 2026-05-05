@@ -153,6 +153,7 @@ fn model_provider_from_proto(
     let id = provider.id;
     let wire_api = match proto::WireApi::try_from(provider.wire_api) {
         Ok(proto::WireApi::Responses) => WireApi::Responses,
+        Ok(proto::WireApi::ChatCompletions) => WireApi::ChatCompletions,
         Ok(proto::WireApi::Unspecified) => {
             return Err(parse_error("remote thread config omitted wire_api"));
         }
@@ -283,6 +284,7 @@ fn proto_string_map(values: HashMap<String, String>) -> proto::StringMap {
 fn proto_wire_api(wire_api: WireApi) -> proto::WireApi {
     match wire_api {
         WireApi::Responses => proto::WireApi::Responses,
+        WireApi::ChatCompletions => proto::WireApi::ChatCompletions,
     }
 }
 
@@ -398,6 +400,19 @@ mod tests {
         let proto = model_provider_to_proto("local", expected.clone());
         let (id, actual) = model_provider_from_proto(proto).expect("model provider from proto");
 
+        assert_eq!(id, "local");
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn model_provider_proto_roundtrips_chat_completions_wire_api() {
+        let mut expected = expected_provider();
+        expected.wire_api = WireApi::ChatCompletions;
+
+        let proto = model_provider_to_proto("local", expected.clone());
+        assert_eq!(proto.wire_api, proto::WireApi::ChatCompletions as i32);
+
+        let (id, actual) = model_provider_from_proto(proto).expect("model provider from proto");
         assert_eq!(id, "local");
         assert_eq!(actual, expected);
     }

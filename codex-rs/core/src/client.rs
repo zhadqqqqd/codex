@@ -33,6 +33,8 @@ use std::sync::atomic::Ordering;
 
 use codex_api::ApiError;
 use codex_api::AuthProvider;
+use codex_api::ChatCompletionsClient as ApiChatCompletionsClient;
+use codex_api::ChatCompletionsOptions as ApiChatCompletionsOptions;
 use codex_api::CompactClient as ApiCompactClient;
 use codex_api::CompactionInput as ApiCompactionInput;
 use codex_api::Compression;
@@ -74,6 +76,8 @@ use codex_protocol::ThreadId;
 use codex_protocol::config_types::ReasoningSummary as ReasoningSummaryConfig;
 use codex_protocol::config_types::ServiceTier;
 use codex_protocol::config_types::Verbosity as VerbosityConfig;
+use codex_protocol::models::BaseInstructions;
+use codex_protocol::models::ContentItem;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::ModelInfo;
 use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
@@ -92,6 +96,7 @@ use http::HeaderMap as ApiHeaderMap;
 use http::HeaderValue;
 use http::StatusCode as HttpStatusCode;
 use reqwest::StatusCode;
+use serde::Deserialize;
 use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::mpsc;
@@ -104,6 +109,7 @@ use tracing::instrument;
 use tracing::trace;
 use tracing::warn;
 
+use crate::chat_completions::ChatCompletionsAdapter;
 use crate::client_common::Prompt;
 use crate::client_common::ResponseEvent;
 use crate::client_common::ResponseStream;
@@ -142,9 +148,20 @@ const RESPONSES_WEBSOCKETS_V2_BETA_HEADER_VALUE: &str = "responses_websockets=20
 const RESPONSES_ENDPOINT: &str = "/responses";
 const RESPONSES_COMPACT_ENDPOINT: &str = "/responses/compact";
 const MEMORIES_SUMMARIZE_ENDPOINT: &str = "/memories/trace_summarize";
+const CHAT_COMPLETIONS_ENDPOINT: &str = "/chat/completions";
+const MEMORY_SUMMARIZE_SYSTEM_PROMPT: &str = concat!(
+    "Summarize Codex memory traces. Return only JSON with a `summaries` array. ",
+    "Each element must contain `trace_summary` and `memory_summary` strings in the same order ",
+    "as the input traces. Do not include markdown."
+);
 #[cfg(test)]
 pub(crate) const WEBSOCKET_CONNECT_TIMEOUT: Duration =
     Duration::from_millis(DEFAULT_WEBSOCKET_CONNECT_TIMEOUT_MS);
+
+#[derive(Debug, Deserialize)]
+struct MemorySummariesEnvelope {
+    summaries: Vec<ApiMemorySummarizeOutput>,
+}
 
 /// Session-scoped state shared by all [`ModelClient`] clones.
 ///
@@ -530,6 +547,17 @@ impl ModelClient {
             return Ok(Vec::new());
         }
 
+        if !should_use_remote_memory_summarize_endpoint(self.state.provider.info()) {
+            return self
+                .summarize_memories_with_active_provider(
+                    raw_memories,
+                    model_info,
+                    effort,
+                    session_telemetry,
+                )
+                .await;
+        }
+
         let client_setup = self.current_client_setup().await?;
         let transport = ReqwestTransport::new(build_reqwest_client());
         let request_telemetry = Self::build_request_telemetry(
@@ -559,6 +587,53 @@ impl ModelClient {
             .summarize_input(&payload, self.build_subagent_headers())
             .await
             .map_err(map_api_error)
+    }
+
+    async fn summarize_memories_with_active_provider(
+        &self,
+        raw_memories: Vec<ApiRawMemory>,
+        model_info: &ModelInfo,
+        effort: Option<ReasoningEffortConfig>,
+        session_telemetry: &SessionTelemetry,
+    ) -> Result<Vec<ApiMemorySummarizeOutput>> {
+        let prompt = build_memory_summarize_prompt(raw_memories)?;
+        let mut client_session = self.new_session();
+        let mut stream = client_session
+            .stream(
+                &prompt,
+                model_info,
+                session_telemetry,
+                effort,
+                ReasoningSummaryConfig::None,
+                /*service_tier*/ None,
+                /*turn_metadata_header*/ None,
+                &InferenceTraceContext::disabled(),
+            )
+            .await?;
+
+        let mut output_text = String::new();
+        let mut completed = false;
+        while let Some(event) = stream.next().await {
+            match event? {
+                ResponseEvent::OutputItemDone(ResponseItem::Message { content, .. }) => {
+                    append_output_text_content(&mut output_text, &content);
+                }
+                ResponseEvent::Completed { .. } => {
+                    completed = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+
+        if !completed {
+            return Err(CodexErr::Stream(
+                "memory summarize stream closed before response.completed".to_string(),
+                None,
+            ));
+        }
+
+        parse_memory_summarize_text_output(&output_text)
     }
 
     fn build_subagent_headers(&self) -> ApiHeaderMap {
@@ -1254,6 +1329,115 @@ impl ModelClientSession {
         }
     }
 
+    /// Sends a single non-streaming Chat Completions request through the active provider and
+    /// adapts the response back into Codex response events.
+    #[allow(clippy::too_many_arguments)]
+    #[instrument(
+        name = "model_client.stream_chat_completions",
+        level = "info",
+        skip_all,
+        fields(
+            model = %model_info.slug,
+            wire_api = %self.client.state.provider.info().wire_api,
+            transport = "chat_completions_http",
+            http.method = "POST",
+            api.path = "chat/completions",
+            turn.has_metadata_header = turn_metadata_header.is_some()
+        )
+    )]
+    async fn stream_chat_completions(
+        &self,
+        prompt: &Prompt,
+        model_info: &ModelInfo,
+        session_telemetry: &SessionTelemetry,
+        turn_metadata_header: Option<&str>,
+        inference_trace: &InferenceTraceContext,
+    ) -> Result<ResponseStream> {
+        let built_request = ChatCompletionsAdapter::build_request(prompt, &model_info.slug)?;
+        let request_body = serde_json::to_value(&built_request.request)?;
+        let auth_manager = self.client.state.provider.auth_manager();
+        let mut auth_recovery = auth_manager
+            .as_ref()
+            .map(AuthManager::unauthorized_recovery);
+        let mut pending_retry = PendingUnauthorizedRetry::default();
+
+        loop {
+            let client_setup = self.client.current_client_setup().await?;
+            let transport = ReqwestTransport::new(build_reqwest_client());
+            let request_auth_context = AuthRequestTelemetryContext::new(
+                client_setup.auth.as_ref().map(CodexAuth::auth_mode),
+                client_setup.api_auth.as_ref(),
+                pending_retry,
+            );
+            let (request_telemetry, _sse_telemetry) = Self::build_streaming_telemetry(
+                session_telemetry,
+                request_auth_context,
+                RequestRouteTelemetry::for_endpoint(CHAT_COMPLETIONS_ENDPOINT),
+                self.client.state.auth_env_telemetry.clone(),
+            );
+
+            let mut options = self.build_responses_options(turn_metadata_header, Compression::None);
+            let inference_trace_attempt = inference_trace.start_attempt();
+            inference_trace_attempt.record_started(&request_body);
+
+            let client = ApiChatCompletionsClient::new(
+                transport,
+                client_setup.api_provider,
+                client_setup.api_auth,
+            )
+            .with_telemetry(Some(request_telemetry));
+
+            let stream_result = client
+                .create(
+                    request_body.clone(),
+                    ApiChatCompletionsOptions {
+                        extra_headers: std::mem::take(&mut options.extra_headers),
+                    },
+                )
+                .await;
+
+            match stream_result {
+                Ok(response) => {
+                    return ChatCompletionsAdapter::response_value_to_stream(
+                        response,
+                        built_request.tool_name_map,
+                    );
+                }
+                Err(ApiError::Transport(
+                    unauthorized_transport @ TransportError::Http { status, .. },
+                )) if status == StatusCode::UNAUTHORIZED => {
+                    let response_debug_context =
+                        extract_response_debug_context(&unauthorized_transport);
+                    inference_trace_attempt.record_failed(
+                        &unauthorized_transport,
+                        response_debug_context.request_id.as_deref(),
+                        /*output_items*/ &[],
+                    );
+                    pending_retry = PendingUnauthorizedRetry::from_recovery(
+                        handle_unauthorized(
+                            unauthorized_transport,
+                            &mut auth_recovery,
+                            session_telemetry,
+                        )
+                        .await?,
+                    );
+                    continue;
+                }
+                Err(err) => {
+                    let response_debug_context =
+                        extract_response_debug_context_from_api_error(&err);
+                    let err = map_api_error(err);
+                    inference_trace_attempt.record_failed(
+                        &err,
+                        response_debug_context.request_id.as_deref(),
+                        /*output_items*/ &[],
+                    );
+                    return Err(err);
+                }
+            }
+        }
+    }
+
     /// Streams a turn via the Responses API over WebSocket transport.
     #[allow(clippy::too_many_arguments)]
     #[instrument(
@@ -1540,6 +1724,16 @@ impl ModelClientSession {
                 )
                 .await
             }
+            WireApi::ChatCompletions => {
+                self.stream_chat_completions(
+                    prompt,
+                    model_info,
+                    session_telemetry,
+                    turn_metadata_header,
+                    inference_trace,
+                )
+                .await
+            }
         }
     }
 
@@ -1560,6 +1754,73 @@ impl ModelClientSession {
         self.websocket_session = WebsocketSession::default();
         activated
     }
+}
+
+fn should_use_remote_memory_summarize_endpoint(provider: &ModelProviderInfo) -> bool {
+    provider.is_openai() && provider.wire_api == WireApi::Responses
+}
+
+fn build_memory_summarize_prompt(raw_memories: Vec<ApiRawMemory>) -> Result<Prompt> {
+    let raw_memories_json = serde_json::to_string_pretty(&raw_memories)?;
+    Ok(Prompt {
+        base_instructions: BaseInstructions {
+            text: MEMORY_SUMMARIZE_SYSTEM_PROMPT.to_string(),
+        },
+        input: vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: format!(
+                    "Summarize these raw Codex memory traces into the required JSON schema:\n{raw_memories_json}"
+                ),
+            }],
+            phase: None,
+        }],
+        ..Prompt::default()
+    })
+}
+
+fn append_output_text_content(output_text: &mut String, content: &[ContentItem]) {
+    for item in content {
+        if let ContentItem::OutputText { text } = item {
+            if !output_text.is_empty() {
+                output_text.push('\n');
+            }
+            output_text.push_str(text);
+        }
+    }
+}
+
+fn parse_memory_summarize_text_output(output_text: &str) -> Result<Vec<ApiMemorySummarizeOutput>> {
+    let json_text = strip_json_code_fence(output_text.trim());
+    if json_text.is_empty() {
+        return Err(CodexErr::InvalidRequest(
+            "active provider returned an empty memory summarize response".to_string(),
+        ));
+    }
+
+    match serde_json::from_str::<MemorySummariesEnvelope>(json_text) {
+        Ok(envelope) => Ok(envelope.summaries),
+        Err(envelope_error) => {
+            serde_json::from_str::<Vec<ApiMemorySummarizeOutput>>(json_text).map_err(|array_error| {
+                CodexErr::InvalidRequest(format!(
+                    "failed to parse active-provider memory summarize JSON: expected `{{\"summaries\": [...]}}` ({envelope_error}) or an array ({array_error})"
+                ))
+            })
+        }
+    }
+}
+
+fn strip_json_code_fence(text: &str) -> &str {
+    let Some(rest) = text.strip_prefix("```") else {
+        return text;
+    };
+    let rest = rest.trim_start();
+    let rest = rest.strip_prefix("json").unwrap_or(rest).trim_start();
+    let Some((json_text, _)) = rest.rsplit_once("```") else {
+        return text;
+    };
+    json_text.trim()
 }
 
 /// Parses per-turn metadata into an HTTP header value.

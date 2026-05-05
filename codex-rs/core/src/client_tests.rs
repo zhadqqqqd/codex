@@ -15,6 +15,7 @@ use codex_model_provider_info::WireApi;
 use codex_model_provider_info::create_oss_provider_with_base_url;
 use codex_otel::SessionTelemetry;
 use codex_protocol::ThreadId;
+use codex_protocol::models::BaseInstructions;
 use codex_protocol::models::ContentItem;
 use codex_protocol::models::ResponseItem;
 use codex_protocol::openai_models::ModelInfo;
@@ -28,6 +29,9 @@ use codex_rollout_trace::RawTraceEventPayload;
 use codex_rollout_trace::RolloutTrace;
 use codex_rollout_trace::TraceWriter;
 use codex_rollout_trace::replay_bundle;
+use codex_tools::JsonSchema;
+use codex_tools::ResponsesApiTool;
+use codex_tools::ToolSpec;
 use futures::StreamExt;
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -52,6 +56,13 @@ use tracing_subscriber::util::SubscriberInitExt;
 
 fn test_model_client(session_source: SessionSource) -> ModelClient {
     let provider = create_oss_provider_with_base_url("https://example.com/v1", WireApi::Responses);
+    test_model_client_with_provider(session_source, provider)
+}
+
+fn test_model_client_with_provider(
+    session_source: SessionSource,
+    provider: codex_model_provider_info::ModelProviderInfo,
+) -> ModelClient {
     ModelClient::new(
         /*auth_manager*/ None,
         ThreadId::new(),
@@ -193,6 +204,24 @@ fn output_message(id: &str, text: &str) -> ResponseItem {
     }
 }
 
+fn test_function_tool() -> ToolSpec {
+    ToolSpec::Function(ResponsesApiTool {
+        name: "lookup_order".to_string(),
+        description: "Look up an order.".to_string(),
+        strict: false,
+        defer_loading: None,
+        parameters: JsonSchema::object(
+            BTreeMap::from([(
+                "order_id".to_string(),
+                JsonSchema::string(Some("Order ID.".to_string())),
+            )]),
+            Some(vec!["order_id".to_string()]),
+            Some(false.into()),
+        ),
+        output_schema: None,
+    })
+}
+
 async fn replay_until_cancelled(temp: &TempDir) -> anyhow::Result<RolloutTrace> {
     let mut rollout = replay_bundle(temp.path())?;
     for _ in 0..50 {
@@ -314,6 +343,344 @@ async fn summarize_memories_returns_empty_for_empty_input() {
         .await
         .expect("empty summarize request should succeed");
     assert_eq!(output.len(), 0);
+}
+
+#[tokio::test]
+async fn summarize_memories_uses_chat_completions_for_chat_completions_provider()
+-> anyhow::Result<()> {
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-memory-test",
+            "choices": [{
+                "message": {
+                    "content": serde_json::to_string(&json!({
+                        "summaries": [{
+                            "trace_summary": "raw memory summary",
+                            "memory_summary": "canonical memory summary"
+                        }]
+                    }))?,
+                    "tool_calls": null
+                }
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let provider = create_oss_provider_with_base_url(&server.uri(), WireApi::ChatCompletions);
+    let client = test_model_client_with_provider(SessionSource::Cli, provider);
+    let model_info = test_model_info();
+    let session_telemetry = test_session_telemetry();
+
+    let output = client
+        .summarize_memories(
+            vec![codex_api::RawMemory {
+                id: "trace-1".to_string(),
+                metadata: codex_api::RawMemoryMetadata {
+                    source_path: "/tmp/session.jsonl".to_string(),
+                },
+                items: vec![json!({
+                    "role": "user",
+                    "content": "Remember that build logs live in /var/log/build."
+                })],
+            }],
+            &model_info,
+            /*effort*/ None,
+            &session_telemetry,
+        )
+        .await?;
+
+    assert_eq!(
+        output,
+        vec![codex_api::MemorySummarizeOutput {
+            raw_memory: "raw memory summary".to_string(),
+            memory_summary: "canonical memory summary".to_string(),
+        }]
+    );
+
+    let requests = server
+        .received_requests()
+        .await
+        .expect("wiremock should record requests");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].url.path(), "/chat/completions");
+    let body = requests[0].body_json::<serde_json::Value>()?;
+    assert_eq!(body["model"], "gpt-test");
+    assert_eq!(body["stream"], false);
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert_eq!(body["messages"][1]["role"], "user");
+    assert!(
+        body["messages"][1]["content"]
+            .as_str()
+            .expect("memory summarize user prompt should be text")
+            .contains("trace-1")
+    );
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_uses_chat_completions_endpoint_for_chat_completions_provider() -> anyhow::Result<()>
+{
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-client-test",
+            "choices": [{
+                "message": {
+                    "content": "done",
+                    "tool_calls": null
+                }
+            }],
+            "usage": {
+                "prompt_tokens": 7,
+                "completion_tokens": 2,
+                "total_tokens": 9
+            }
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let provider = create_oss_provider_with_base_url(&server.uri(), WireApi::ChatCompletions);
+    let client = test_model_client_with_provider(SessionSource::Cli, provider);
+    let mut session = client.new_session();
+    let model_info = test_model_info();
+    let prompt = crate::Prompt {
+        base_instructions: BaseInstructions {
+            text: "Base instructions".to_string(),
+        },
+        input: vec![ResponseItem::Message {
+            id: None,
+            role: "user".to_string(),
+            content: vec![ContentItem::InputText {
+                text: "Ping".to_string(),
+            }],
+            phase: None,
+        }],
+        tools: vec![test_function_tool()],
+        ..crate::Prompt::default()
+    };
+
+    let mut stream = session
+        .stream(
+            &prompt,
+            &model_info,
+            &test_session_telemetry(),
+            /*effort*/ None,
+            codex_protocol::config_types::ReasoningSummary::None,
+            /*service_tier*/ None,
+            /*turn_metadata_header*/ None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
+
+    let first = stream
+        .next()
+        .await
+        .expect("stream should yield assistant message")?;
+    let ResponseEvent::OutputItemDone(ResponseItem::Message { content, .. }) = first else {
+        panic!("expected assistant message");
+    };
+    assert_eq!(
+        content,
+        vec![ContentItem::OutputText {
+            text: "done".to_string()
+        }]
+    );
+    let completed = stream
+        .next()
+        .await
+        .expect("stream should yield completion")?;
+    assert!(matches!(
+        completed,
+        ResponseEvent::Completed {
+            response_id,
+            end_turn: Some(true),
+            ..
+        } if response_id == "chatcmpl-client-test"
+    ));
+
+    let requests = server
+        .received_requests()
+        .await
+        .expect("wiremock should record requests");
+    assert_eq!(requests.len(), 1);
+    let body = requests[0].body_json::<serde_json::Value>()?;
+    assert_eq!(body["model"], "gpt-test");
+    assert_eq!(body["messages"][0]["role"], "system");
+    assert_eq!(body["messages"][0]["content"], "Base instructions");
+    assert_eq!(body["messages"][1]["role"], "user");
+    assert_eq!(body["messages"][1]["content"], "Ping");
+    assert_eq!(body["tools"][0]["function"]["name"], "lookup_order");
+    assert_eq!(body["stream"], false);
+
+    Ok(())
+}
+
+#[tokio::test]
+async fn stream_chat_completions_exposes_discovered_tool_search_tools() -> anyhow::Result<()> {
+    use wiremock::Mock;
+    use wiremock::MockServer;
+    use wiremock::ResponseTemplate;
+    use wiremock::matchers::method;
+    use wiremock::matchers::path;
+
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-discovered-client-test",
+            "choices": [{
+                "message": {
+                    "content": null,
+                    "tool_calls": [{
+                        "id": "call_discovered",
+                        "type": "function",
+                        "function": {
+                            "name": "mcp__calendar__create_event",
+                            "arguments": "{\"title\":\"Design review\"}"
+                        }
+                    }]
+                }
+            }]
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let provider = create_oss_provider_with_base_url(&server.uri(), WireApi::ChatCompletions);
+    let client = test_model_client_with_provider(SessionSource::Cli, provider);
+    let mut session = client.new_session();
+    let model_info = test_model_info();
+    let prompt = crate::Prompt {
+        input: vec![
+            ResponseItem::ToolSearchCall {
+                id: None,
+                call_id: Some("call_search".to_string()),
+                status: Some("completed".to_string()),
+                execution: "client".to_string(),
+                arguments: json!({ "query": "calendar" }),
+            },
+            ResponseItem::ToolSearchOutput {
+                call_id: Some("call_search".to_string()),
+                status: "completed".to_string(),
+                execution: "client".to_string(),
+                tools: vec![json!({
+                    "type": "namespace",
+                    "name": "mcp__calendar__",
+                    "description": "Calendar tools.",
+                    "tools": [{
+                        "type": "function",
+                        "name": "create_event",
+                        "description": "Create a calendar event.",
+                        "strict": false,
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "title": {
+                                    "type": "string",
+                                    "description": "Event title."
+                                }
+                            },
+                            "required": ["title"],
+                            "additionalProperties": false
+                        }
+                    }]
+                })],
+            },
+        ],
+        tools: vec![ToolSpec::ToolSearch {
+            execution: "client".to_string(),
+            description: "Search deferred tools.".to_string(),
+            parameters: JsonSchema::object(
+                BTreeMap::from([(
+                    "query".to_string(),
+                    JsonSchema::string(Some("Search query.".to_string())),
+                )]),
+                Some(vec!["query".to_string()]),
+                Some(false.into()),
+            ),
+        }],
+        ..crate::Prompt::default()
+    };
+
+    let mut stream = session
+        .stream(
+            &prompt,
+            &model_info,
+            &test_session_telemetry(),
+            /*effort*/ None,
+            codex_protocol::config_types::ReasoningSummary::None,
+            /*service_tier*/ None,
+            /*turn_metadata_header*/ None,
+            &InferenceTraceContext::disabled(),
+        )
+        .await?;
+
+    let first = stream
+        .next()
+        .await
+        .expect("stream should yield discovered tool call")?;
+    let ResponseEvent::OutputItemDone(ResponseItem::FunctionCall {
+        namespace,
+        name,
+        arguments,
+        call_id,
+        ..
+    }) = first
+    else {
+        panic!("expected namespaced function call");
+    };
+    assert_eq!(namespace.as_deref(), Some("mcp__calendar__"));
+    assert_eq!(name, "create_event");
+    assert_eq!(arguments, "{\"title\":\"Design review\"}");
+    assert_eq!(call_id, "call_discovered");
+
+    let completed = stream
+        .next()
+        .await
+        .expect("stream should yield completion")?;
+    assert!(matches!(
+        completed,
+        ResponseEvent::Completed {
+            response_id,
+            end_turn: Some(false),
+            ..
+        } if response_id == "chatcmpl-discovered-client-test"
+    ));
+
+    let requests = server
+        .received_requests()
+        .await
+        .expect("wiremock should record requests");
+    assert_eq!(requests.len(), 1);
+    let body = requests[0].body_json::<serde_json::Value>()?;
+    let tool_names = body["tools"]
+        .as_array()
+        .expect("tools should be an array")
+        .iter()
+        .map(|tool| tool["function"]["name"].as_str().unwrap_or_default())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        tool_names,
+        vec!["tool_search", "mcp__calendar__create_event"]
+    );
+
+    Ok(())
 }
 
 #[tokio::test]
