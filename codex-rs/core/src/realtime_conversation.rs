@@ -603,6 +603,7 @@ struct PreparedRealtimeConversationStart {
     requested_realtime_session_id: Option<String>,
     version: RealtimeWsVersion,
     session_config: RealtimeSessionConfig,
+    model_client: ModelClient,
     transport: ConversationStartTransport,
 }
 
@@ -610,14 +611,16 @@ async fn prepare_realtime_start(
     sess: &Arc<Session>,
     params: ConversationStartParams,
 ) -> CodexResult<PreparedRealtimeConversationStart> {
-    let provider = sess.provider().await;
-    let auth_manager = sess
+    let (provider_id, provider) = sess.provider_id_and_provider().await;
+    let config = sess.get_config().await;
+    let model_client = sess
         .services
-        .model_client
+        .model_clients
+        .client_for_provider(provider_id, provider.clone());
+    let auth_manager = model_client
         .auth_manager()
         .unwrap_or_else(|| Arc::clone(&sess.services.auth_manager));
     let auth = auth_manager.auth().await;
-    let config = sess.get_config().await;
     let transport = params
         .transport
         .unwrap_or(ConversationStartTransport::Websocket);
@@ -656,6 +659,7 @@ async fn prepare_realtime_start(
         requested_realtime_session_id,
         version,
         session_config,
+        model_client,
         transport,
     })
 }
@@ -777,6 +781,7 @@ async fn handle_start_inner(
         requested_realtime_session_id,
         version,
         session_config,
+        model_client,
         transport,
     } = prepared_start;
     info!("starting realtime conversation");
@@ -788,7 +793,7 @@ async fn handle_start_inner(
         api_provider,
         extra_headers,
         session_config,
-        model_client: sess.services.model_client.clone(),
+        model_client,
         sdp,
     };
     let start_output = sess.conversation.start(start).await?;

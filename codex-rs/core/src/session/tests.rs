@@ -258,13 +258,18 @@ fn skill_message(text: &str) -> ResponseItem {
 async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
     let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
+    let provider_id = tc.config.model_provider_id.clone();
     let handle = tokio::spawn(async move {
         let _ = startup_prewarm_rx.await;
-        Ok(test_model_client_session())
+        Ok(crate::session_startup_prewarm::PreparedStartupPrewarm::new(
+            provider_id,
+            test_model_client_session(),
+        ))
     });
 
     sess.set_session_startup_prewarm(
         crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+            tc.config.model_provider_id.clone(),
             handle,
             std::time::Instant::now(),
             crate::client::WEBSOCKET_CONNECT_TIMEOUT,
@@ -294,13 +299,18 @@ async fn regular_turn_emits_turn_started_without_waiting_for_startup_prewarm() {
 async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted() {
     let (sess, tc, rx) = make_session_and_context_with_rx().await;
     let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
+    let provider_id = tc.config.model_provider_id.clone();
     let handle = tokio::spawn(async move {
         let _ = startup_prewarm_rx.await;
-        Ok(test_model_client_session())
+        Ok(crate::session_startup_prewarm::PreparedStartupPrewarm::new(
+            provider_id,
+            test_model_client_session(),
+        ))
     });
 
     sess.set_session_startup_prewarm(
         crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+            tc.config.model_provider_id.clone(),
             handle,
             std::time::Instant::now(),
             crate::client::WEBSOCKET_CONNECT_TIMEOUT,
@@ -342,6 +352,83 @@ async fn interrupting_regular_turn_waiting_on_startup_prewarm_emits_turn_aborted
     assert_eq!(reason, TurnAbortReason::Interrupted);
     assert!(completed_at.is_some());
     assert!(duration_ms.is_some());
+}
+
+#[tokio::test]
+async fn regular_turn_discards_startup_prewarm_for_different_provider() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    let handle = tokio::spawn(async move {
+        Ok(crate::session_startup_prewarm::PreparedStartupPrewarm::new(
+            "stale-provider".to_string(),
+            test_model_client_session(),
+        ))
+    });
+
+    sess.set_session_startup_prewarm(
+        crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+            "stale-provider".to_string(),
+            handle,
+            std::time::Instant::now(),
+            crate::client::WEBSOCKET_CONNECT_TIMEOUT,
+        ),
+    )
+    .await;
+
+    let resolution = sess
+        .consume_startup_prewarm_for_regular_turn(
+            &CancellationToken::new(),
+            tc.config.model_provider_id.as_str(),
+        )
+        .await;
+
+    assert!(matches!(
+        resolution,
+        crate::session_startup_prewarm::SessionStartupPrewarmResolution::Unavailable {
+            status: "provider_mismatch",
+            ..
+        }
+    ));
+}
+
+#[tokio::test]
+async fn startup_prewarm_provider_mismatch_returns_without_waiting_for_task() {
+    let (sess, tc, _rx) = make_session_and_context_with_rx().await;
+    let (_tx, startup_prewarm_rx) = tokio::sync::oneshot::channel::<()>();
+    let handle = tokio::spawn(async move {
+        let _ = startup_prewarm_rx.await;
+        Ok(crate::session_startup_prewarm::PreparedStartupPrewarm::new(
+            "stale-provider".to_string(),
+            test_model_client_session(),
+        ))
+    });
+
+    sess.set_session_startup_prewarm(
+        crate::session_startup_prewarm::SessionStartupPrewarmHandle::new(
+            "stale-provider".to_string(),
+            handle,
+            std::time::Instant::now(),
+            crate::client::WEBSOCKET_CONNECT_TIMEOUT,
+        ),
+    )
+    .await;
+
+    let resolution = timeout(
+        Duration::from_millis(200),
+        sess.consume_startup_prewarm_for_regular_turn(
+            &CancellationToken::new(),
+            tc.config.model_provider_id.as_str(),
+        ),
+    )
+    .await
+    .expect("provider mismatch should not wait for the prewarm task");
+
+    assert!(matches!(
+        resolution,
+        crate::session_startup_prewarm::SessionStartupPrewarmResolution::Unavailable {
+            status: "provider_mismatch",
+            ..
+        }
+    ));
 }
 
 fn test_model_client_session() -> crate::client::ModelClientSession {
@@ -2923,6 +3010,42 @@ async fn session_settings_update_changes_live_provider() {
 }
 
 #[tokio::test]
+async fn provider_id_and_provider_returns_live_provider_after_settings_update() {
+    let (session, _turn_context) = make_session_and_context().await;
+    let (_, mut next_provider) = session.provider_id_and_provider().await;
+    next_provider.name = "Chat Proxy".to_string();
+    next_provider.base_url = Some("http://127.0.0.1:8787/v1".to_string());
+    next_provider.wire_api = codex_model_provider_info::WireApi::ChatCompletions;
+
+    {
+        let mut state = session.state.lock().await;
+        let mut config = (*state.session_configuration.original_config_do_not_use).clone();
+        config
+            .model_providers
+            .insert("chat-proxy".to_string(), next_provider.clone());
+        state.session_configuration.original_config_do_not_use = Arc::new(config);
+    }
+
+    session
+        .update_settings(SessionSettingsUpdate {
+            model_provider: Some("chat-proxy".to_string()),
+            ..Default::default()
+        })
+        .await
+        .expect("provider update should apply");
+
+    let original_config = session.get_config().await;
+    assert_ne!(
+        original_config.model_provider_id, "chat-proxy",
+        "original config provider id should remain session-static"
+    );
+
+    let (provider_id, provider) = session.provider_id_and_provider().await;
+    assert_eq!(provider_id, "chat-proxy");
+    assert_eq!(provider, next_provider);
+}
+
+#[tokio::test]
 async fn session_settings_update_rejects_unknown_provider() {
     let session_configuration = make_session_configuration_for_tests().await;
 
@@ -3697,11 +3820,10 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
             codex_thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
             /*state_db*/ None,
         )),
-        model_client: ModelClient::new(
+        model_clients: crate::ModelClientRegistry::new(
             Some(auth_manager.clone()),
             conversation_id,
             /*installation_id*/ "11111111-1111-4111-8111-111111111111".to_string(),
-            session_configuration.provider.clone(),
             session_configuration.session_source.clone(),
             config.model_verbosity,
             config.features.enabled(Feature::EnableRequestCompression),
@@ -5230,11 +5352,10 @@ where
             codex_thread_store::LocalThreadStoreConfig::from_config(config.as_ref()),
             state_db,
         )),
-        model_client: ModelClient::new(
+        model_clients: crate::ModelClientRegistry::new(
             Some(Arc::clone(&auth_manager)),
             conversation_id,
             /*installation_id*/ "11111111-1111-4111-8111-111111111111".to_string(),
-            session_configuration.provider.clone(),
             session_configuration.session_source.clone(),
             config.model_verbosity,
             config.features.enabled(Feature::EnableRequestCompression),

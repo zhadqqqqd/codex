@@ -195,7 +195,11 @@ async fn run_remote_compact_task_inner_impl(
         )
         .await
     } else {
-        let mut owned_client_session = sess.services.model_client.new_session();
+        let model_client = sess.services.model_clients.client_for_provider(
+            turn_context.config.model_provider_id.clone(),
+            turn_context.config.model_provider.clone(),
+        );
+        let mut owned_client_session = model_client.new_session();
         run_remote_compaction_request_v2(
             sess,
             turn_context,

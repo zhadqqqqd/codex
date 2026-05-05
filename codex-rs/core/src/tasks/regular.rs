@@ -57,14 +57,15 @@ impl SessionTask for RegularTask {
         sess.send_event(ctx.as_ref(), event).await;
         sess.set_server_reasoning_included(/*included*/ false).await;
         let prewarmed_client_session = match sess
-            .consume_startup_prewarm_for_regular_turn(&cancellation_token)
+            .consume_startup_prewarm_for_regular_turn(
+                &cancellation_token,
+                ctx.config.model_provider_id.as_str(),
+            )
             .await
         {
             SessionStartupPrewarmResolution::Cancelled => return None,
             SessionStartupPrewarmResolution::Unavailable { .. } => None,
-            SessionStartupPrewarmResolution::Ready(prewarmed_client_session) => {
-                Some(*prewarmed_client_session)
-            }
+            SessionStartupPrewarmResolution::Ready { client_session, .. } => Some(*client_session),
         };
         let mut next_input = input;
         let mut prewarmed_client_session = prewarmed_client_session;

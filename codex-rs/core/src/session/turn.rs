@@ -148,8 +148,11 @@ pub(crate) async fn run_turn(
 
     let model_info = turn_context.model_info.clone();
     let auto_compact_limit = model_info.auto_compact_token_limit().unwrap_or(i64::MAX);
-    let mut client_session =
-        prewarmed_client_session.unwrap_or_else(|| sess.services.model_client.new_session());
+    let model_client = sess.services.model_clients.client_for_provider(
+        turn_context.config.model_provider_id.clone(),
+        turn_context.config.model_provider.clone(),
+    );
+    let mut client_session = prewarmed_client_session.unwrap_or_else(|| model_client.new_session());
     // TODO(ccunningham): Pre-turn compaction runs before context updates and the
     // new user message are recorded. Estimate pending incoming items (context
     // diffs/full reinjection + user input) and trigger compaction preemptively
@@ -1009,6 +1012,10 @@ async fn run_sampling_request(
     skills_outcome: Option<&SkillLoadOutcome>,
     cancellation_token: CancellationToken,
 ) -> CodexResult<SamplingRequestResult> {
+    let model_client = sess.services.model_clients.client_for_provider(
+        turn_context.config.model_provider_id.clone(),
+        turn_context.config.model_provider.clone(),
+    );
     let router = built_tools(
         sess.as_ref(),
         turn_context.as_ref(),
@@ -1120,7 +1127,7 @@ async fn run_sampling_request(
             // transient reconnect messages. In debug builds, keep full visibility for diagnosis.
             let report_error = retries > 1
                 || cfg!(debug_assertions)
-                || !sess.services.model_client.responses_websocket_enabled();
+                || !model_client.responses_websocket_enabled();
             if report_error {
                 // Surface retry information to any UI/front‑end so the
                 // user understands what is happening instead of staring

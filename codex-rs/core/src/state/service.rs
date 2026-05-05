@@ -1,9 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::ModelClientRegistry;
 use crate::SkillsManager;
 use crate::agent::AgentControl;
-use crate::client::ModelClient;
 use crate::config::StartedNetworkProxy;
 use crate::exec_policy::ExecPolicyManager;
 use crate::guardian::GuardianRejection;
@@ -66,8 +66,8 @@ pub(crate) struct SessionServices {
     pub(crate) state_db: Option<StateDbHandle>,
     pub(crate) live_thread: Option<LiveThread>,
     pub(crate) thread_store: Arc<dyn ThreadStore>,
-    /// Session-scoped model client shared across turns.
-    pub(crate) model_client: ModelClient,
+    /// Session-scoped model clients keyed by provider id.
+    pub(crate) model_clients: ModelClientRegistry,
     pub(crate) code_mode_service: CodeModeService,
     /// Shared process-level environment registry. Sessions carry an `Arc` handle so they can pass
     /// the same manager through child-thread spawn paths without reconstructing it.

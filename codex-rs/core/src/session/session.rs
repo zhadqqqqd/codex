@@ -1,4 +1,5 @@
 use super::*;
+use crate::ModelClientRegistry;
 use crate::goals::GoalRuntimeState;
 use codex_otel::LEGACY_NOTIFY_CONFIGURED_METRIC;
 use codex_protocol::permissions::FileSystemPath;
@@ -892,11 +893,10 @@ impl Session {
                 state_db: state_db_ctx.clone(),
                 live_thread: live_thread_init.as_ref().cloned(),
                 thread_store: Arc::clone(&thread_store),
-                model_client: ModelClient::new(
+                model_clients: ModelClientRegistry::new(
                     Some(Arc::clone(&auth_manager)),
                     conversation_id,
                     installation_id,
-                    session_configuration.provider.clone(),
                     session_configuration.session_source.clone(),
                     config.model_verbosity,
                     config.features.enabled(Feature::EnableRequestCompression),
@@ -907,7 +907,7 @@ impl Session {
                 environment_manager,
             };
             services
-                .model_client
+                .model_clients
                 .set_window_generation(window_generation);
             let (out_of_band_elicitation_paused, _out_of_band_elicitation_paused_rx) =
                 watch::channel(false);

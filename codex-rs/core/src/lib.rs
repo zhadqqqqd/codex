@@ -13,6 +13,9 @@ mod chat_completions;
 mod chat_completions_tests;
 mod client;
 mod client_common;
+mod model_client_registry;
+#[cfg(test)]
+mod model_client_registry_tests;
 mod realtime_context;
 mod realtime_conversation;
 mod realtime_prompt;
@@ -117,6 +120,7 @@ mod unified_exec;
 pub mod windows_sandbox;
 pub use client::X_RESPONSESAPI_INCLUDE_TIMING_METRICS_HEADER;
 pub use codex_protocol::config_types::ModelProviderAuthInfo;
+pub(crate) use model_client_registry::ModelClientRegistry;
 mod event_mapping;
 pub mod review_format;
 pub mod review_prompts;

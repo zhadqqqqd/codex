@@ -164,7 +164,6 @@ use tracing::instrument;
 use tracing::warn;
 use uuid::Uuid;
 
-use crate::client::ModelClient;
 use crate::codex_thread::ThreadConfigSnapshot;
 use crate::compact::collect_user_messages;
 use crate::config::Config;
@@ -1387,9 +1386,12 @@ impl Session {
             .clone()
     }
 
-    pub(crate) async fn provider(&self) -> ModelProviderInfo {
+    pub(crate) async fn provider_id_and_provider(&self) -> (String, ModelProviderInfo) {
         let state = self.state.lock().await;
-        state.session_configuration.provider.clone()
+        (
+            state.session_configuration.provider_id.clone(),
+            state.session_configuration.provider.clone(),
+        )
     }
 
     pub(crate) async fn reload_user_config_layer(&self) {
@@ -2504,7 +2506,7 @@ impl Session {
             self.persist_rollout_items(&[RolloutItem::TurnContext(turn_context_item)])
                 .await;
         }
-        self.services.model_client.advance_window_generation();
+        self.services.model_clients.advance_window_generation();
     }
 
     async fn persist_rollout_response_items(&self, items: &[ResponseItem]) {
