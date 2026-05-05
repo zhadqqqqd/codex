@@ -123,7 +123,7 @@ async fn switching_provider_routes_next_turn_to_chat_completions() -> Result<()>
                 "chat-proxy".to_string(),
                 codex_model_provider_info::ModelProviderInfo {
                     name: "Chat Proxy".to_string(),
-                    base_url: Some(chat_base_url.clone()),
+                    base_url: Some(chat_base_url),
                     wire_api: codex_model_provider_info::WireApi::ChatCompletions,
                     requires_openai_auth: false,
                     supports_websockets: false,
@@ -172,7 +172,36 @@ async fn switching_provider_routes_next_turn_to_chat_completions() -> Result<()>
         .await?;
     wait_for_event(&test.codex, |ev| matches!(ev, EventMsg::TurnComplete(_))).await;
 
+    let second_responses_mock = mount_sse_once(&responses_server, sse_completed("resp-3")).await;
+    test.codex
+        .submit(Op::UserInputWithTurnContext {
+            items: vec![UserInput::Text {
+                text: "third turn".into(),
+                text_elements: Vec::new(),
+            }],
+            environments: None,
+            final_output_json_schema: None,
+            responsesapi_client_metadata: None,
+            cwd: None,
+            approval_policy: None,
+            approvals_reviewer: None,
+            sandbox_policy: None,
+            permission_profile: None,
+            active_permission_profile: None,
+            windows_sandbox_level: None,
+            model_provider: Some("openai".to_string()),
+            model: Some("gpt-5.3-codex".to_string()),
+            effort: None,
+            summary: None,
+            service_tier: None,
+            collaboration_mode: None,
+            personality: None,
+        })
+        .await?;
+    wait_for_event(&test.codex, |ev| matches!(ev, EventMsg::TurnComplete(_))).await;
+
     assert_eq!(responses_mock.requests().len(), 1);
+    assert_eq!(second_responses_mock.requests().len(), 1);
     let chat_requests = chat_server
         .received_requests()
         .await

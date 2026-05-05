@@ -796,12 +796,12 @@ fn sanitize_tool_name(raw: &str) -> String {
             }
         })
         .collect::<String>();
-    let sanitized = if sanitized.is_empty() {
+
+    if sanitized.is_empty() {
         "tool".to_string()
     } else {
         sanitized
-    };
-    sanitized
+    }
 }
 
 fn safe_tool_name_with_hash(namespace: Option<&str>, name: &str) -> String {

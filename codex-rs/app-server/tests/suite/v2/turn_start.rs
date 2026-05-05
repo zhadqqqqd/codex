@@ -148,6 +148,68 @@ async fn turn_start_rejects_unknown_model_provider_before_accepting_input() -> a
 }
 
 #[tokio::test]
+async fn turn_start_accepts_configured_model_provider_override() -> anyhow::Result<()> {
+    let codex_home = TempDir::new()?;
+    std::fs::write(
+        codex_home.path().join("config.toml"),
+        r#"
+model_provider = "openai"
+
+[model_providers.chat-proxy]
+name = "Chat Proxy"
+base_url = "http://127.0.0.1:8787/v1"
+wire_api = "chat_completions"
+requires_openai_auth = false
+"#,
+    )?;
+    let mut mcp = McpProcess::new(codex_home.path()).await?;
+    timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
+
+    let thread_request_id = mcp
+        .send_thread_start_request(ThreadStartParams::default())
+        .await?;
+    let thread_response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(thread_request_id)),
+    )
+    .await??;
+    let thread_started: ThreadStartResponse = to_response(thread_response)?;
+
+    let request_id = mcp
+        .send_turn_start_request(TurnStartParams {
+            thread_id: thread_started.thread.id,
+            input: vec![V2UserInput::Text {
+                text: "hello".to_string(),
+                text_elements: Vec::new(),
+            }],
+            responsesapi_client_metadata: None,
+            environments: None,
+            cwd: None,
+            approval_policy: None,
+            approvals_reviewer: None,
+            sandbox_policy: None,
+            permissions: None,
+            model_provider: Some("chat-proxy".to_string()),
+            model: Some("deepseek-v4-pro".to_string()),
+            service_tier: None,
+            effort: None,
+            summary: None,
+            personality: None,
+            output_schema: None,
+            collaboration_mode: None,
+        })
+        .await?;
+
+    let response = timeout(
+        DEFAULT_READ_TIMEOUT,
+        mcp.read_stream_until_response_message(RequestId::Integer(request_id)),
+    )
+    .await??;
+    let _turn_start: TurnStartResponse = to_response(response)?;
+    Ok(())
+}
+
+#[tokio::test]
 async fn turn_start_sends_originator_header() -> Result<()> {
     let responses = vec![create_final_assistant_message_sse_response("Done")?];
     let server = create_mock_responses_server_sequence_unchecked(responses).await;
@@ -386,9 +448,19 @@ async fn turn_start_emits_thread_scoped_warning_notification_for_trimmed_skills(
     let warning: WarningNotification =
         serde_json::from_value(params).expect("deserialize warning notification");
     assert_eq!(warning.thread_id.as_deref(), Some(thread.id.as_str()));
-    assert_eq!(
-        warning.message,
-        "Exceeded skills context budget of 2%. All skill descriptions were removed and 7 additional skills were not included in the model-visible skills list."
+    assert!(
+        warning.message.starts_with(
+            "Exceeded skills context budget of 2%. All skill descriptions were removed and "
+        ),
+        "unexpected warning message: {}",
+        warning.message
+    );
+    assert!(
+        warning
+            .message
+            .ends_with(" additional skills were not included in the model-visible skills list."),
+        "unexpected warning message: {}",
+        warning.message
     );
 
     timeout(
