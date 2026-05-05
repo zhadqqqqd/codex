@@ -47,6 +47,7 @@ fn sample_turn_start_request() -> ClientRequest {
         params: TurnStartParams {
             thread_id: "thread-1".to_string(),
             input: Vec::new(),
+            model_provider: None,
             ..Default::default()
         },
     }

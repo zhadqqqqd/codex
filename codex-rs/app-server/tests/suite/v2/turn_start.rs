@@ -132,6 +132,7 @@ async fn turn_start_sends_originator_header() -> Result<()> {
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -203,6 +204,7 @@ async fn turn_start_emits_user_message_item_with_text_elements() -> Result<()> {
                 text: "Hello".to_string(),
                 text_elements: text_elements.clone(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -306,6 +308,7 @@ async fn turn_start_emits_thread_scoped_warning_notification_for_trimmed_skills(
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -402,6 +405,7 @@ async fn thread_start_omits_empty_instruction_overrides_from_model_request() -> 
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -479,6 +483,7 @@ async fn turn_start_tracks_turn_event_analytics() -> Result<()> {
             input: vec![V2UserInput::Image {
                 url: "https://example.com/a.png".to_string(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -572,6 +577,7 @@ async fn turn_start_accepts_text_at_limit_with_mention_item() -> Result<()> {
                     path: "app://demo-app".to_string(),
                 },
             ],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -635,6 +641,7 @@ async fn turn_start_rejects_combined_oversized_text_input() -> Result<()> {
                     text_elements: Vec::new(),
                 },
             ],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -707,6 +714,7 @@ async fn turn_start_rejects_invalid_permission_selection_before_starting_turn() 
                 id: ":danger-no-sandbox".to_string(),
                 modifications: None,
             }),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -774,6 +782,7 @@ async fn turn_start_rejects_unknown_environment_before_starting_turn() -> Result
                 environment_id: "missing".to_string(),
                 cwd: codex_home.path().to_path_buf().try_into()?,
             }]),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -843,6 +852,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -891,6 +901,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
                 text: "Second".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model-override".to_string()),
             ..Default::default()
         })
@@ -985,6 +996,7 @@ async fn turn_start_accepts_collaboration_mode_override_v2() -> Result<()> {
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model-override".to_string()),
             effort: Some(ReasoningEffort::Low),
             summary: Some(ReasoningSummary::Auto),
@@ -1074,6 +1086,7 @@ async fn turn_start_uses_thread_feature_overrides_for_request_user_input_tool_de
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model-override".to_string()),
             effort: Some(ReasoningEffort::Low),
             summary: Some(ReasoningSummary::Auto),
@@ -1146,6 +1159,7 @@ async fn turn_start_accepts_personality_override_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             personality: Some(Personality::Friendly),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1227,6 +1241,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             personality: None,
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1251,6 +1266,7 @@ async fn turn_start_change_personality_mid_thread_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             personality: Some(Personality::Friendly),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1353,6 +1369,7 @@ async fn turn_start_uses_migrated_pragmatic_personality_without_override_v2() ->
                 text_elements: Vec::new(),
             }],
             personality: None,
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1421,6 +1438,7 @@ async fn turn_start_accepts_local_image_input() -> Result<()> {
         .send_turn_start_request(TurnStartParams {
             thread_id: thread.id.clone(),
             input: vec![V2UserInput::LocalImage { path: image_path }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1508,6 +1526,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
                 text: "run python".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1574,6 +1593,7 @@ async fn turn_start_exec_approval_toggle_v2() -> Result<()> {
             }],
             approval_policy: Some(codex_app_server_protocol::AskForApproval::Never),
             sandbox_policy: Some(codex_app_server_protocol::SandboxPolicy::DangerFullAccess),
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             summary: Some(ReasoningSummary::Auto),
@@ -1650,6 +1670,7 @@ async fn turn_start_exec_approval_decline_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1815,6 +1836,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
                 exclude_slash_tmp: false,
             }),
             permissions: None,
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             summary: Some(ReasoningSummary::Auto),
@@ -1851,6 +1873,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             approvals_reviewer: None,
             sandbox_policy: Some(codex_app_server_protocol::SandboxPolicy::DangerFullAccess),
             permissions: None,
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             summary: Some(ReasoningSummary::Auto),
@@ -2017,6 +2040,7 @@ async fn run_environment_selection_case(
             }],
             environments: environment_params(case.turn, workspace)?,
             cwd: Some(workspace.to_path_buf()),
+            model_provider: None,
             model: Some("mock-model".to_string()),
             ..Default::default()
         })
@@ -2131,6 +2155,7 @@ async fn turn_start_file_change_approval_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2321,6 +2346,7 @@ async fn turn_start_does_not_stream_apply_patch_change_updates_without_feature_v
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2445,6 +2471,7 @@ async fn turn_start_streams_apply_patch_change_updates_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2569,6 +2596,7 @@ async fn turn_start_emits_spawn_agent_item_with_model_metadata_v2() -> Result<()
                 text: PARENT_PROMPT.to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2783,6 +2811,7 @@ config_file = "./custom-role.toml"
                 text: PARENT_PROMPT.to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2929,6 +2958,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -3001,6 +3031,7 @@ async fn turn_start_file_change_approval_accept_for_session_persists_v2() -> Res
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -3099,6 +3130,7 @@ async fn turn_start_file_change_approval_decline_v2() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -3244,6 +3276,7 @@ async fn command_execution_notifications_include_process_id() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             sandbox_policy: Some(codex_app_server_protocol::SandboxPolicy::DangerFullAccess),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -3378,6 +3411,7 @@ async fn turn_start_with_elevated_override_does_not_persist_project_trust() -> R
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

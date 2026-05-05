@@ -52,6 +52,7 @@ async fn thread_status_changed_emits_runtime_updates() -> Result<()> {
                 text: "collect status updates".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model".to_string()),
             ..Default::default()
         })
@@ -174,6 +175,7 @@ async fn thread_status_changed_can_be_opted_out() -> Result<()> {
                 text: "run once".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model".to_string()),
             ..Default::default()
         })

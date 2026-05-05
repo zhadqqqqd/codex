@@ -392,6 +392,7 @@ async fn external_agent_config_import_creates_session_rollouts() -> Result<()> {
                 text: "follow up".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -965,6 +966,7 @@ async fn external_agent_config_import_compacts_huge_session_before_first_follow_
                 text: "follow up".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

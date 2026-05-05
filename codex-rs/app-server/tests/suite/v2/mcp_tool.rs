@@ -359,6 +359,7 @@ url = "{mcp_server_url}/mcp"
                 text: "Call the large MCP tool".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

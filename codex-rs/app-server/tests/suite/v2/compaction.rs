@@ -346,6 +346,7 @@ async fn send_turn_and_wait(mcp: &mut McpProcess, thread_id: &str, text: &str) -
                 text: text.to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

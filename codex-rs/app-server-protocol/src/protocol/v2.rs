@@ -5783,6 +5783,9 @@ pub struct TurnStartParams {
     #[experimental("turn/start.permissions")]
     #[ts(optional = nullable)]
     pub permissions: Option<PermissionProfileSelectionParams>,
+    /// Override the model provider for this turn and subsequent turns.
+    #[ts(optional = nullable)]
+    pub model_provider: Option<String>,
     /// Override the model for this turn and subsequent turns.
     #[ts(optional = nullable)]
     pub model: Option<String>,
@@ -10209,6 +10212,7 @@ mod tests {
                         request_permissions: false,
                         mcp_elicitations: true,
                     }),
+                    model_provider: None,
                     ..Default::default()
                 },
             },
@@ -11766,6 +11770,7 @@ mod tests {
             approvals_reviewer: None,
             sandbox_policy: None,
             permissions: None,
+            model_provider: None,
             model: None,
             service_tier: None,
             effort: None,
@@ -11777,6 +11782,26 @@ mod tests {
         let serialized_without_override =
             serde_json::to_value(&without_override).expect("params should serialize");
         assert_eq!(serialized_without_override.get("serviceTier"), None);
+    }
+
+    #[test]
+    fn turn_start_params_round_trip_model_provider() {
+        let params: TurnStartParams = serde_json::from_value(json!({
+            "threadId": "thread_123",
+            "input": [],
+            "modelProvider": "krill-chat-proxy",
+            "model": "deepseek-v4-pro"
+        }))
+        .expect("params should deserialize");
+
+        assert_eq!(params.model_provider.as_deref(), Some("krill-chat-proxy"));
+        assert_eq!(params.model.as_deref(), Some("deepseek-v4-pro"));
+
+        let serialized = serde_json::to_value(&params).expect("params should serialize");
+        assert_eq!(
+            serialized.get("modelProvider"),
+            Some(&json!("krill-chat-proxy"))
+        );
     }
 
     #[test]

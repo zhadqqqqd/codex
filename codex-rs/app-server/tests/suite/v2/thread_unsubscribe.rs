@@ -156,6 +156,7 @@ async fn thread_unsubscribe_during_turn_keeps_turn_running() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(working_directory),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -264,6 +265,7 @@ async fn thread_unsubscribe_preserves_cached_status_before_idle_unload() -> Resu
                 text: "fail this turn".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

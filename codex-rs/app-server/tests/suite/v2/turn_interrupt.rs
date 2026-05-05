@@ -83,6 +83,7 @@ async fn turn_interrupt_aborts_running_turn() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(working_directory.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -163,6 +164,7 @@ async fn turn_interrupt_rejects_completed_turn() -> Result<()> {
                 text: "say done".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -259,6 +261,7 @@ async fn turn_interrupt_resolves_pending_command_approval_request() -> Result<()
             }],
             cwd: Some(working_directory),
             approval_policy: Some(codex_app_server_protocol::AskForApproval::UnlessTrusted),
+            model_provider: None,
             ..Default::default()
         })
         .await?;

@@ -53,6 +53,7 @@ async fn request_permissions_round_trip() -> Result<()> {
                 text: "pick a directory".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model".to_string()),
             ..Default::default()
         })

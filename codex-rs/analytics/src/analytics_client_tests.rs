@@ -231,6 +231,7 @@ fn sample_turn_start_request(thread_id: &str, request_id: i64) -> ClientRequest 
                     url: "https://example.com/a.png".to_string(),
                 },
             ],
+            model_provider: None,
             ..Default::default()
         },
     }

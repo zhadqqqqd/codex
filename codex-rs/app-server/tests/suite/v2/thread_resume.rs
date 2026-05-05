@@ -419,6 +419,7 @@ async fn thread_resume_keeps_paused_goal_paused() -> Result<()> {
                 text: "materialize this thread".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -523,6 +524,7 @@ async fn thread_goal_set_preserves_budget_limited_same_objective() -> Result<()>
                 text: "materialize this thread".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -621,6 +623,7 @@ async fn thread_goal_clear_deletes_goal_and_notifies() -> Result<()> {
                 text: "materialize this thread".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1440,6 +1443,7 @@ async fn thread_resume_without_overrides_does_not_change_updated_at_or_mtime() -
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1489,6 +1493,7 @@ async fn thread_resume_keeps_in_flight_turn_streaming() -> Result<()> {
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1514,6 +1519,7 @@ async fn thread_resume_keeps_in_flight_turn_streaming() -> Result<()> {
                 text: "respond with docs".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1596,6 +1602,7 @@ async fn thread_resume_rejects_history_when_thread_is_running() -> Result<()> {
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1619,6 +1626,7 @@ async fn thread_resume_rejects_history_when_thread_is_running() -> Result<()> {
                 text: "keep running".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1711,6 +1719,7 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1734,6 +1743,7 @@ async fn thread_resume_uses_path_over_thread_id_when_thread_is_running() -> Resu
                 text: "keep running".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1864,6 +1874,7 @@ async fn thread_resume_rejoins_running_thread_even_with_override_mismatch() -> R
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1886,6 +1897,7 @@ async fn thread_resume_rejoins_running_thread_even_with_override_mismatch() -> R
                 text: "keep running".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -1972,6 +1984,7 @@ async fn thread_resume_can_skip_turns_when_thread_is_running() -> Result<()> {
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2055,6 +2068,7 @@ async fn thread_resume_replays_pending_command_execution_request_approval() -> R
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2078,6 +2092,7 @@ async fn thread_resume_replays_pending_command_execution_request_approval() -> R
                 text_elements: Vec::new(),
             }],
             approval_policy: Some(AskForApproval::UnlessTrusted),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2194,6 +2209,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2218,6 +2234,7 @@ async fn thread_resume_replays_pending_file_change_request_approval() -> Result<
             }],
             cwd: Some(workspace.clone()),
             approval_policy: Some(AskForApproval::UnlessTrusted),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2360,6 +2377,7 @@ async fn thread_resume_with_overrides_defers_updated_at_until_turn_start() -> Re
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2539,6 +2557,7 @@ async fn thread_resume_uses_path_over_invalid_thread_id() -> Result<()> {
                 text: "materialize".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2703,6 +2722,7 @@ async fn start_materialized_thread_and_restart(
                 text: seed_text.to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2792,6 +2812,7 @@ async fn thread_resume_accepts_personality_override() -> Result<()> {
                 text: "seed history".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -2832,6 +2853,7 @@ async fn thread_resume_accepts_personality_override() -> Result<()> {
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

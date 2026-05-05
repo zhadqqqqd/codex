@@ -502,6 +502,7 @@ command = "python3 {hook_script_path}"
                 text: "first turn".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -553,6 +554,7 @@ command = "python3 {hook_script_path}"
                 text: "second turn".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

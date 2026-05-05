@@ -55,6 +55,7 @@ async fn request_user_input_round_trip() -> Result<()> {
                 text: "ask something".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             collaboration_mode: Some(CollaborationMode {

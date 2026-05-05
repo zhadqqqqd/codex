@@ -255,6 +255,7 @@ async fn turn_start_notify_payload_includes_initialize_client_name() -> Result<(
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

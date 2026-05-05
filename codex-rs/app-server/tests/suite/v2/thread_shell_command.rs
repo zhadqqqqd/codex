@@ -235,6 +235,7 @@ async fn thread_shell_command_uses_existing_active_turn() -> Result<()> {
                 text_elements: Vec::new(),
             }],
             cwd: Some(workspace.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;

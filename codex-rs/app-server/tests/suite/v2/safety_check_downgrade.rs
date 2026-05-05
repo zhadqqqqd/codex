@@ -71,6 +71,7 @@ async fn openai_model_header_mismatch_emits_model_rerouted_notification_v2() -> 
                 text: "trigger safeguard".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -137,6 +138,7 @@ async fn cyber_policy_response_emits_typed_error_notification_v2() -> Result<()>
                 text: "trigger cyber policy error".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -213,6 +215,7 @@ async fn response_model_field_mismatch_emits_model_rerouted_notification_v2_when
                 text: "trigger response model check".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -281,6 +284,7 @@ async fn model_verification_emits_typed_notification_and_warning_v2() -> Result<
                 text: "trigger model verification".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

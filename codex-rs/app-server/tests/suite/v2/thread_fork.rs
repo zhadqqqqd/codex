@@ -714,6 +714,7 @@ async fn thread_fork_ephemeral_remains_pathless_and_omits_listing() -> Result<()
                 text: "continue".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

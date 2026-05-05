@@ -96,6 +96,7 @@ async fn thread_inject_items_adds_raw_response_items_to_thread_history() -> Resu
                 text: "Hello".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -174,6 +175,7 @@ async fn thread_inject_items_adds_raw_response_items_after_a_turn() -> Result<()
                 text: "First turn".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -219,6 +221,7 @@ async fn thread_inject_items_adds_raw_response_items_after_a_turn() -> Result<()
                 text: "Second turn".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })
         .await?;

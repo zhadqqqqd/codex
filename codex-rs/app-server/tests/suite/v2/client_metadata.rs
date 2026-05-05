@@ -69,6 +69,7 @@ async fn turn_start_forwards_client_metadata_to_responses_request_v2() -> Result
                 text_elements: Vec::new(),
             }],
             responsesapi_client_metadata: Some(client_metadata.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -149,6 +150,7 @@ async fn turn_steer_updates_client_metadata_on_follow_up_responses_request_v2() 
                 text_elements: Vec::new(),
             }],
             responsesapi_client_metadata: Some(start_metadata.clone()),
+            model_provider: None,
             ..Default::default()
         })
         .await?;
@@ -273,6 +275,7 @@ async fn turn_start_forwards_client_metadata_to_responses_websocket_request_body
                 text_elements: Vec::new(),
             }],
             responsesapi_client_metadata: Some(client_metadata),
+            model_provider: None,
             ..Default::default()
         })
         .await?;

@@ -738,6 +738,7 @@ async fn trigger_zsh_fork_multi_cmd_approval(
                     text: message,
                     text_elements: Vec::new(),
                 }],
+                model_provider: None,
                 ..Default::default()
             };
             turn_params.approval_policy = Some(AskForApproval::OnRequest);
@@ -822,6 +823,7 @@ async fn resume_message_v2(
                 text: user_message,
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         })?;
         println!("< turn/start response: {turn_response:?}");
@@ -964,6 +966,7 @@ async fn send_message_v2_with_policies(
                     // Test client sends plain text without UI element ranges.
                     text_elements: Vec::new(),
                 }],
+                model_provider: None,
                 ..Default::default()
             };
             turn_params.approval_policy = policies.approval_policy;
@@ -1004,6 +1007,7 @@ async fn send_follow_up_v2(
                 // Test client sends plain text without UI element ranges.
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         };
         let first_turn_response = client.turn_start(first_turn_params)?;
@@ -1017,6 +1021,7 @@ async fn send_follow_up_v2(
                 // Test client sends plain text without UI element ranges.
                 text_elements: Vec::new(),
             }],
+            model_provider: None,
             ..Default::default()
         };
         let follow_up_response = client.turn_start(follow_up_params)?;
@@ -1261,6 +1266,7 @@ fn live_elicitation_timeout_pause(
         }],
         approval_policy: Some(AskForApproval::Never),
         sandbox_policy: Some(SandboxPolicy::DangerFullAccess),
+        model_provider: None,
         effort: Some(ReasoningEffort::High),
         cwd: Some(workspace),
         ..Default::default()
