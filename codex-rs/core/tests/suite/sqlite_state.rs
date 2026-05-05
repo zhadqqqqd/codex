@@ -414,6 +414,7 @@ async fn mcp_call_marks_thread_memory_mode_polluted_when_configured() -> Result<
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: test.session_configured.model.clone(),
             effort: None,
             summary: None,

@@ -63,6 +63,7 @@ fn disabled_user_turn(test: &TestCodex, items: Vec<UserInput>, model: String) ->
         approvals_reviewer: None,
         sandbox_policy,
         permission_profile,
+        model_provider: None,
         model,
         effort: None,
         summary: None,

@@ -555,6 +555,7 @@ async fn snapshot_rollback_followup_turn_trims_context_updates() -> Result<()> {
             sandbox_policy: None,
             permission_profile: None,
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,

@@ -375,6 +375,7 @@ impl TurnRequestProcessor {
             || params.approvals_reviewer.is_some()
             || params.sandbox_policy.is_some()
             || params.permissions.is_some()
+            || params.model_provider.is_some()
             || params.model.is_some()
             || params.service_tier.is_some()
             || params.effort.is_some()
@@ -433,6 +434,7 @@ impl TurnRequestProcessor {
             } else {
                 (None, None)
             };
+        let model_provider = params.model_provider;
         let model = params.model;
         let effort = params.effort.map(Some);
         let summary = params.summary;
@@ -452,6 +454,7 @@ impl TurnRequestProcessor {
                     permission_profile: permission_profile.clone(),
                     active_permission_profile: active_permission_profile.clone(),
                     windows_sandbox_level: None,
+                    model_provider: model_provider.clone(),
                     model: model.clone(),
                     effort,
                     summary,
@@ -477,6 +480,7 @@ impl TurnRequestProcessor {
                 permission_profile,
                 active_permission_profile,
                 windows_sandbox_level: None,
+                model_provider,
                 model,
                 effort,
                 summary,

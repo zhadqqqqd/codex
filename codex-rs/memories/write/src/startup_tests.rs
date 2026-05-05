@@ -250,6 +250,7 @@ async fn memories_startup_phase1_uses_live_thread_service_tier() -> anyhow::Resu
             sandbox_policy: None,
             permission_profile: None,
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,

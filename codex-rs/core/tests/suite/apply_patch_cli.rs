@@ -77,6 +77,7 @@ async fn submit_without_wait(harness: &TestCodexHarness, prompt: &str) -> Result
             approvals_reviewer: None,
             sandbox_policy: SandboxPolicy::DangerFullAccess,
             permission_profile: None,
+            model_provider: None,
             model: session_model,
             effort: None,
             summary: None,

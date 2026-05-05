@@ -744,6 +744,7 @@ async fn permissions_selection_sends_approvals_reviewer_in_override_turn_context
             approvals_reviewer: Some(ApprovalsReviewer::AutoReview),
             permission_profile: Some(PermissionProfile::workspace_write()),
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,

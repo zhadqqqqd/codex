@@ -492,6 +492,11 @@ pub enum Op {
         #[serde(skip_serializing_if = "Option::is_none")]
         windows_sandbox_level: Option<WindowsSandboxLevel>,
 
+        /// Updated model provider id. When set, the provider metadata is derived
+        /// automatically and used for this turn and subsequent turns.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
+
         /// Updated model slug. When set, the model info is derived
         /// automatically.
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -552,6 +557,11 @@ pub enum Op {
         /// projection.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission_profile: Option<PermissionProfile>,
+
+        /// Model provider id to use for this turn. When omitted, the configured
+        /// session provider is used.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
 
         /// Must be a valid model slug for the configured client session
         /// associated with this conversation.
@@ -629,6 +639,10 @@ pub enum Op {
         /// Updated Windows sandbox mode for tool execution.
         #[serde(skip_serializing_if = "Option::is_none")]
         windows_sandbox_level: Option<WindowsSandboxLevel>,
+
+        /// Updated model provider id for subsequent turns.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
 
         /// Updated model slug. When set, the model info is derived
         /// automatically.

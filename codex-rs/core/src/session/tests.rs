@@ -1706,6 +1706,7 @@ async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<
             sandbox_policy: None,
             permission_profile: None,
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,
@@ -2347,6 +2348,7 @@ async fn set_rate_limits_retains_previous_credits() {
         },
     };
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -2450,6 +2452,7 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         },
     };
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -2890,6 +2893,55 @@ async fn session_settings_null_service_tier_update_clears_service_tier() {
     assert_eq!(updated.service_tier, None);
 }
 
+#[tokio::test]
+async fn session_settings_update_changes_live_provider() {
+    let mut session_configuration = make_session_configuration_for_tests().await;
+    let mut next_provider = session_configuration.provider.clone();
+    next_provider.name = "Chat Proxy".to_string();
+    next_provider.base_url = Some("http://127.0.0.1:8787/v1".to_string());
+    next_provider.wire_api = codex_model_provider_info::WireApi::ChatCompletions;
+
+    let mut config = (*session_configuration.original_config_do_not_use).clone();
+    config
+        .model_providers
+        .insert("chat-proxy".to_string(), next_provider.clone());
+    session_configuration.original_config_do_not_use = Arc::new(config);
+
+    let updated = session_configuration
+        .apply(&SessionSettingsUpdate {
+            model_provider: Some("chat-proxy".to_string()),
+            ..Default::default()
+        })
+        .expect("provider update should apply");
+
+    assert_eq!(updated.provider_id, "chat-proxy");
+    assert_eq!(updated.provider, next_provider);
+    assert_eq!(
+        updated.thread_config_snapshot().model_provider_id,
+        "chat-proxy"
+    );
+}
+
+#[tokio::test]
+async fn session_settings_update_rejects_unknown_provider() {
+    let session_configuration = make_session_configuration_for_tests().await;
+
+    let err = match session_configuration.apply(&SessionSettingsUpdate {
+        model_provider: Some("missing-provider".to_string()),
+        ..Default::default()
+    }) {
+        Ok(_) => panic!("unknown provider should fail"),
+        Err(err) => err,
+    };
+
+    assert!(
+        err.to_string()
+            .contains("invalid value for `model_provider`")
+            && err.to_string().contains("missing-provider"),
+        "unexpected error: {err}"
+    );
+}
+
 pub(crate) async fn make_session_configuration_for_tests() -> SessionConfiguration {
     let codex_home = tempfile::tempdir().expect("create temp dir");
     let config = build_test_config(codex_home.path()).await;
@@ -2908,6 +2960,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
     };
 
     SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3433,6 +3486,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         },
     };
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3539,6 +3593,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3752,6 +3807,7 @@ async fn make_session_with_config_and_rx(
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -4319,6 +4375,7 @@ fn op_kind_distinguishes_turn_ops() {
             sandbox_policy: None,
             permission_profile: None,
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,
@@ -4352,6 +4409,7 @@ fn op_kind_distinguishes_turn_ops() {
             permission_profile: None,
             active_permission_profile: None,
             windows_sandbox_level: None,
+            model_provider: None,
             model: None,
             effort: None,
             summary: None,
@@ -4383,6 +4441,7 @@ async fn user_turn_updates_approvals_reviewer() {
             approvals_reviewer: Some(codex_config::types::ApprovalsReviewer::AutoReview),
             sandbox_policy: config.legacy_sandbox_policy(),
             permission_profile: None,
+            model_provider: None,
             model: turn_context.model_info.slug.clone(),
             effort: config.model_reasoning_effort,
             summary: config.model_reasoning_summary,
@@ -5067,6 +5126,7 @@ where
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,

@@ -116,6 +116,7 @@ fn read_only_user_turn_with_model(
         approvals_reviewer: None,
         sandbox_policy,
         permission_profile,
+        model_provider: None,
         model,
         effort: None,
         summary: None,

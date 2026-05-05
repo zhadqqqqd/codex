@@ -1754,6 +1754,7 @@ async fn user_turn_collaboration_mode_overrides_model_and_effort() -> anyhow::Re
             approvals_reviewer: None,
             sandbox_policy: config.legacy_sandbox_policy(),
             permission_profile: None,
+            model_provider: None,
             model: session_configured.model.clone(),
             effort: Some(ReasoningEffort::Low),
             summary: Some(
@@ -1876,6 +1877,7 @@ async fn user_turn_explicit_reasoning_summary_overrides_model_catalog_default() 
             approvals_reviewer: None,
             sandbox_policy: config.legacy_sandbox_policy(),
             permission_profile: None,
+            model_provider: None,
             model: session_configured.model,
             effort: None,
             summary: Some(ReasoningSummary::Concise),

@@ -119,6 +119,7 @@ async fn user_turn_includes_skill_instructions() -> Result<()> {
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: session_model,
             effort: None,
             summary: None,
