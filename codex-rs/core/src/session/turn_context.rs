@@ -1,4 +1,5 @@
 use super::*;
+use crate::client::ModelClient;
 use crate::config::GhostSnapshotConfig;
 use crate::environment_selection::ResolvedTurnEnvironments;
 use codex_model_provider::SharedModelProvider;
@@ -58,6 +59,7 @@ pub(crate) struct TurnContext {
     pub(crate) model_info: ModelInfo,
     pub(crate) session_telemetry: SessionTelemetry,
     pub(crate) provider: SharedModelProvider,
+    pub(crate) model_client: ModelClient,
     pub(crate) reasoning_effort: Option<ReasoningEffortConfig>,
     pub(crate) reasoning_summary: ReasoningSummaryConfig,
     pub(crate) session_source: SessionSource,
@@ -242,6 +244,7 @@ impl TurnContext {
                 .clone()
                 .with_model(model.as_str(), model_info.slug.as_str()),
             provider: self.provider.clone(),
+            model_client: self.model_client.clone(),
             reasoning_effort,
             reasoning_summary: self.reasoning_summary,
             session_source: self.session_source.clone(),
@@ -440,6 +443,7 @@ impl Session {
         auth_manager: Option<Arc<AuthManager>>,
         session_telemetry: &SessionTelemetry,
         provider: ModelProviderInfo,
+        model_client: ModelClient,
         session_configuration: &SessionConfiguration,
         user_shell: &shell::Shell,
         shell_zsh_path: Option<&PathBuf>,
@@ -536,6 +540,7 @@ impl Session {
             model_info: model_info.clone(),
             session_telemetry: session_telemetry_for_context,
             provider: provider_for_context,
+            model_client,
             reasoning_effort,
             reasoning_summary,
             session_source,
@@ -712,11 +717,16 @@ impl Session {
                 .await,
         );
         let goal_tools_supported = !per_turn_config.ephemeral && self.state_db().is_some();
+        let model_client = self.services.model_clients.client_for_provider(
+            session_configuration.provider_id.clone(),
+            session_configuration.provider.clone(),
+        );
         let mut turn_context: TurnContext = Self::make_turn_context(
             self.conversation_id,
             Some(Arc::clone(&self.services.auth_manager)),
             &self.services.session_telemetry,
             session_configuration.provider.clone(),
+            model_client,
             &session_configuration,
             self.services.user_shell.as_ref(),
             self.services.shell_zsh_path.as_ref(),

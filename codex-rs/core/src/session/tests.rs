@@ -3849,11 +3849,16 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
             .await,
     );
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
+    let model_client = services.model_clients.client_for_provider(
+        session_configuration.provider_id.clone(),
+        session_configuration.provider.clone(),
+    );
     let turn_context = Session::make_turn_context(
         conversation_id,
         Some(Arc::clone(&auth_manager)),
         &session_telemetry,
         session_configuration.provider.clone(),
+        model_client,
         &session_configuration,
         services.user_shell.as_ref(),
         services.shell_zsh_path.as_ref(),
@@ -5381,11 +5386,16 @@ where
             .await,
     );
     let turn_environments = turn_environments_for_tests(&environment, &session_configuration.cwd);
+    let model_client = services.model_clients.client_for_provider(
+        session_configuration.provider_id.clone(),
+        session_configuration.provider.clone(),
+    );
     let turn_context = Arc::new(Session::make_turn_context(
         conversation_id,
         Some(Arc::clone(&auth_manager)),
         &session_telemetry,
         session_configuration.provider.clone(),
+        model_client,
         &session_configuration,
         services.user_shell.as_ref(),
         services.shell_zsh_path.as_ref(),

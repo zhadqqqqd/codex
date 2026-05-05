@@ -34,9 +34,11 @@ use core_test_support::test_codex::test_codex;
 use core_test_support::test_codex::turn_permission_fields;
 use core_test_support::wait_for_event;
 use pretty_assertions::assert_eq;
+use serde_json::json;
 use std::path::Path;
 use std::path::PathBuf;
 use wiremock::MockServer;
+use wiremock::ResponseTemplate;
 
 fn read_only_user_turn(test: &TestCodex, items: Vec<UserInput>, model: String) -> Op {
     let (sandbox_policy, permission_profile) =
@@ -82,6 +84,107 @@ fn image_generation_artifact_path(codex_home: &Path, session_id: &str, call_id: 
         .join("generated_images")
         .join(sanitize(session_id))
         .join(format!("{}.png", sanitize(call_id)))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn switching_provider_routes_next_turn_to_chat_completions() -> Result<()> {
+    skip_if_no_network!(Ok(()));
+
+    let responses_server = MockServer::start().await;
+    let chat_server = MockServer::start().await;
+    let responses_base_url = format!("{}/v1", responses_server.uri());
+    let chat_base_url = format!("{}/v1", chat_server.uri());
+    let responses_mock = mount_sse_once(&responses_server, sse_completed("resp-1")).await;
+    let _chat_mock = wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .and(wiremock::matchers::path("/v1/chat/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "chatcmpl-1",
+            "choices": [{
+                "message": {
+                    "content": "chat turn done"
+                }
+            }],
+            "usage": {
+                "prompt_tokens": 10,
+                "completion_tokens": 3,
+                "total_tokens": 13
+            }
+        })))
+        .expect(1)
+        .mount_as_scoped(&chat_server)
+        .await;
+
+    let mut builder = test_codex()
+        .with_model("gpt-5.3-codex")
+        .with_config(move |config| {
+            config.model_provider_id = "openai".to_string();
+            config.model_provider.base_url = Some(responses_base_url.clone());
+            config.model_providers.insert(
+                "chat-proxy".to_string(),
+                codex_model_provider_info::ModelProviderInfo {
+                    name: "Chat Proxy".to_string(),
+                    base_url: Some(chat_base_url.clone()),
+                    wire_api: codex_model_provider_info::WireApi::ChatCompletions,
+                    requires_openai_auth: false,
+                    supports_websockets: false,
+                    ..Default::default()
+                },
+            );
+        });
+    let test = builder.build(&responses_server).await?;
+
+    test.codex
+        .submit(read_only_user_turn(
+            &test,
+            vec![UserInput::Text {
+                text: "first turn".into(),
+                text_elements: Vec::new(),
+            }],
+            test.session_configured.model.clone(),
+        ))
+        .await?;
+    wait_for_event(&test.codex, |ev| matches!(ev, EventMsg::TurnComplete(_))).await;
+
+    test.codex
+        .submit(Op::UserInputWithTurnContext {
+            items: vec![UserInput::Text {
+                text: "second turn".into(),
+                text_elements: Vec::new(),
+            }],
+            environments: None,
+            final_output_json_schema: None,
+            responsesapi_client_metadata: None,
+            cwd: None,
+            approval_policy: None,
+            approvals_reviewer: None,
+            sandbox_policy: None,
+            permission_profile: None,
+            active_permission_profile: None,
+            windows_sandbox_level: None,
+            model_provider: Some("chat-proxy".to_string()),
+            model: Some("deepseek-v4-pro".to_string()),
+            effort: None,
+            summary: None,
+            service_tier: None,
+            collaboration_mode: None,
+            personality: None,
+        })
+        .await?;
+    wait_for_event(&test.codex, |ev| matches!(ev, EventMsg::TurnComplete(_))).await;
+
+    assert_eq!(responses_mock.requests().len(), 1);
+    let chat_requests = chat_server
+        .received_requests()
+        .await
+        .expect("chat mock server should capture requests");
+    assert_eq!(
+        chat_requests
+            .iter()
+            .filter(|request| request.url.path() == "/v1/chat/completions")
+            .count(),
+        1
+    );
+    Ok(())
 }
 
 fn test_model_info(
