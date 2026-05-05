@@ -1856,6 +1856,7 @@ async fn record_initial_history_forked_hydrates_previous_turn_settings() {
         network: None,
         file_system_sandbox_policy: None,
         model: previous_model.to_string(),
+        model_provider: None,
         personality: turn_context.personality,
         collaboration_mode: Some(turn_context.collaboration_mode.clone()),
         realtime_active: Some(turn_context.realtime_active),
@@ -6387,6 +6388,38 @@ async fn turn_context_item_stores_split_file_system_sandbox_policy_when_differen
         item.permission_profile,
         Some(turn_context.permission_profile())
     );
+}
+
+#[test]
+fn turn_context_item_round_trips_model_provider() {
+    let item = TurnContextItem {
+        turn_id: Some("turn-1".to_string()),
+        trace_id: None,
+        cwd: PathBuf::from("/tmp"),
+        current_date: Some("2026-05-05".to_string()),
+        timezone: Some("Asia/Shanghai".to_string()),
+        approval_policy: AskForApproval::Never,
+        sandbox_policy: SandboxPolicy::DangerFullAccess,
+        permission_profile: None,
+        network: None,
+        file_system_sandbox_policy: None,
+        model: "deepseek-v4-pro".to_string(),
+        model_provider: Some("chat-proxy".to_string()),
+        personality: None,
+        collaboration_mode: None,
+        realtime_active: Some(false),
+        effort: None,
+        summary: ReasoningSummaryConfig::Auto,
+        user_instructions: None,
+        developer_instructions: None,
+        final_output_json_schema: None,
+        truncation_policy: None,
+    };
+
+    let value = serde_json::to_value(&item).expect("serialize turn context");
+    assert_eq!(value.get("model_provider"), Some(&json!("chat-proxy")));
+    let decoded: TurnContextItem = serde_json::from_value(value).expect("deserialize turn context");
+    assert_eq!(decoded.model_provider.as_deref(), Some("chat-proxy"));
 }
 
 #[tokio::test]
