@@ -50,6 +50,17 @@ fn function_tool(name: &str) -> ToolSpec {
     })
 }
 
+fn strict_function_tool(name: &str) -> ToolSpec {
+    ToolSpec::Function(ResponsesApiTool {
+        name: name.to_string(),
+        description: format!("Run {name}."),
+        strict: true,
+        defer_loading: None,
+        parameters: object_schema(),
+        output_schema: None,
+    })
+}
+
 #[test]
 fn adapter_maps_developer_skill_messages_to_ordered_system_messages() {
     let prompt = Prompt {
@@ -91,6 +102,43 @@ fn adapter_maps_developer_skill_messages_to_ordered_system_messages() {
 }
 
 #[test]
+fn adapter_omits_parallel_tool_calls_unless_enabled() {
+    let prompt = Prompt {
+        tools: vec![function_tool("lookup_order")],
+        ..Prompt::default()
+    };
+
+    let built = ChatCompletionsAdapter::build_request(&prompt, "deepseek-chat")
+        .expect("chat request should build");
+
+    assert_eq!(built.request.parallel_tool_calls, None);
+
+    let prompt = Prompt {
+        tools: vec![function_tool("lookup_order")],
+        parallel_tool_calls: true,
+        ..Prompt::default()
+    };
+
+    let built = ChatCompletionsAdapter::build_request(&prompt, "deepseek-chat")
+        .expect("chat request should build");
+
+    assert_eq!(built.request.parallel_tool_calls, Some(true));
+}
+
+#[test]
+fn adapter_serializes_strict_function_tools() {
+    let prompt = Prompt {
+        tools: vec![strict_function_tool("lookup_order")],
+        ..Prompt::default()
+    };
+
+    let built = ChatCompletionsAdapter::build_request(&prompt, "deepseek-chat")
+        .expect("chat request should build");
+
+    assert_eq!(built.request.tools[0]["function"]["strict"], true);
+}
+
+#[test]
 fn adapter_serializes_output_schema_as_chat_response_format() {
     let prompt = Prompt {
         output_schema: Some(json!({
@@ -123,6 +171,46 @@ fn adapter_serializes_output_schema_as_chat_response_format() {
         response_format["json_schema"]["schema"]["required"],
         json!(["status"])
     );
+}
+
+#[test]
+fn adapter_accepts_structured_chat_tool_arguments() {
+    let prompt = Prompt {
+        tools: vec![function_tool("lookup_order")],
+        ..Prompt::default()
+    };
+
+    let built = ChatCompletionsAdapter::build_request(&prompt, "deepseek-chat")
+        .expect("chat request should build");
+    let response = serde_json::from_value(json!({
+        "id": "chatcmpl-structured-arguments",
+        "choices": [{
+            "message": {
+                "content": null,
+                "tool_calls": [{
+                    "id": "call_structured_arguments",
+                    "type": "function",
+                    "function": {
+                        "name": "lookup_order",
+                        "arguments": {
+                            "title": "Design review"
+                        }
+                    }
+                }]
+            }
+        }]
+    }))
+    .expect("structured tool arguments should deserialize");
+
+    let events = ChatCompletionsAdapter::response_to_events(response, &built.tool_name_map);
+    let ResponseItem::FunctionCall { arguments, .. } = (match &events[0] {
+        codex_api::ResponseEvent::OutputItemDone(item) => item,
+        other => panic!("expected output item, got {other:?}"),
+    }) else {
+        panic!("expected function call");
+    };
+
+    assert_eq!(arguments, "{\"title\":\"Design review\"}");
 }
 
 #[test]

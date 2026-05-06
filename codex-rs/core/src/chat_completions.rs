@@ -23,6 +23,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::client_common::Prompt;
 use crate::client_common::ResponseStream;
+use serde::Deserializer;
+use serde::de::Error as SerdeDeError;
 
 const CHAT_COMPLETIONS_RESPONSE_CHANNEL_CAPACITY: usize = 1600;
 const CHAT_COMPLETIONS_TOOL_NAME_MAX_CHARS: usize = 64;
@@ -124,6 +126,7 @@ struct ChatToolCall {
 #[derive(Debug, Deserialize)]
 struct ChatToolCallFunction {
     name: String,
+    #[serde(default, deserialize_with = "deserialize_chat_tool_arguments")]
     arguments: String,
 }
 
@@ -184,7 +187,7 @@ impl ChatCompletionsAdapter {
                 messages,
                 tools,
                 tool_choice: has_tools.then(|| "auto".to_string()),
-                parallel_tool_calls: has_tools.then_some(prompt.parallel_tool_calls),
+                parallel_tool_calls: (has_tools && prompt.parallel_tool_calls).then_some(true),
                 response_format: prompt.output_schema.as_ref().map(|schema| {
                     json!({
                         "type": "json_schema",
@@ -632,13 +635,17 @@ fn append_function_tool(
         name: function.name.clone(),
         kind,
     });
+    let mut chat_function = json!({
+        "name": safe_name,
+        "description": &function.description,
+        "parameters": &function.parameters,
+    });
+    if function.strict {
+        chat_function["strict"] = Value::Bool(true);
+    }
     tools.push(json!({
         "type": "function",
-        "function": {
-            "name": safe_name,
-            "description": &function.description,
-            "parameters": &function.parameters,
-        }
+        "function": chat_function,
     }));
     Ok(())
 }
@@ -751,6 +758,17 @@ fn freeform_input_from_arguments(arguments: &str) -> String {
                 .map(str::to_string)
         })
         .unwrap_or_else(|| arguments.to_string())
+}
+
+fn deserialize_chat_tool_arguments<'de, D>(deserializer: D) -> std::result::Result<String, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    match Value::deserialize(deserializer)? {
+        Value::String(arguments) => Ok(arguments),
+        Value::Null => Ok(String::new()),
+        value => serde_json::to_string(&value).map_err(D::Error::custom),
+    }
 }
 
 fn safe_tool_name(namespace: Option<&str>, name: &str) -> String {
