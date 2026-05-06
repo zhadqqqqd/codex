@@ -25,6 +25,8 @@ use codex_features::Feature;
 use codex_features::Features;
 use codex_login::CodexAuth;
 use codex_model_provider_info::ModelProviderInfo;
+use codex_model_provider_info::WireApi;
+use codex_model_provider_info::create_oss_provider_with_base_url;
 use codex_models_manager::bundled_models_response;
 use codex_models_manager::model_info;
 use codex_models_manager::test_support::construct_model_info_offline_for_tests;
@@ -1707,6 +1709,7 @@ async fn fork_startup_context_then_first_turn_diff_snapshot() -> anyhow::Result<
             permission_profile: None,
             windows_sandbox_level: None,
             model: None,
+            model_provider: None,
             effort: None,
             summary: None,
             service_tier: None,
@@ -2347,6 +2350,7 @@ async fn set_rate_limits_retains_previous_credits() {
         },
     };
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -2450,6 +2454,7 @@ async fn set_rate_limits_updates_plan_type_when_present() {
         },
     };
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -2908,6 +2913,7 @@ pub(crate) async fn make_session_configuration_for_tests() -> SessionConfigurati
     };
 
     SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3433,6 +3439,7 @@ async fn session_new_fails_when_zsh_fork_enabled_without_zsh_path() {
         },
     };
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3539,6 +3546,7 @@ pub(crate) async fn make_session_and_context() -> (Session, TurnContext) {
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -3752,6 +3760,7 @@ async fn make_session_with_config_and_rx(
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,
@@ -4320,6 +4329,7 @@ fn op_kind_distinguishes_turn_ops() {
             permission_profile: None,
             windows_sandbox_level: None,
             model: None,
+            model_provider: None,
             effort: None,
             summary: None,
             service_tier: None,
@@ -4353,6 +4363,7 @@ fn op_kind_distinguishes_turn_ops() {
             active_permission_profile: None,
             windows_sandbox_level: None,
             model: None,
+            model_provider: None,
             effort: None,
             summary: None,
             service_tier: None,
@@ -4383,6 +4394,7 @@ async fn user_turn_updates_approvals_reviewer() {
             approvals_reviewer: Some(codex_config::types::ApprovalsReviewer::AutoReview),
             sandbox_policy: config.legacy_sandbox_policy(),
             permission_profile: None,
+            model_provider: None,
             model: turn_context.model_info.slug.clone(),
             effort: config.model_reasoning_effort,
             summary: config.model_reasoning_summary,
@@ -4398,6 +4410,118 @@ async fn user_turn_updates_approvals_reviewer() {
     assert_eq!(
         state.session_configuration.approvals_reviewer,
         codex_config::types::ApprovalsReviewer::AutoReview
+    );
+}
+
+#[tokio::test]
+async fn user_turn_updates_model_provider() {
+    let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| {
+            config.model_providers.insert(
+                "chat-provider".to_string(),
+                create_oss_provider_with_base_url(
+                    "https://chat-provider.example/v1",
+                    WireApi::ChatCompletions,
+                ),
+            );
+        },
+    )
+    .await;
+    let config = session.get_config().await;
+
+    handlers::user_input_or_turn(
+        &session,
+        "sub-1".to_string(),
+        Op::UserTurn {
+            environments: None,
+            items: vec![UserInput::Text {
+                text: "hello".to_string(),
+                text_elements: Vec::new(),
+            }],
+            cwd: config.cwd.to_path_buf(),
+            approval_policy: config.permissions.approval_policy.value(),
+            approvals_reviewer: None,
+            sandbox_policy: config.legacy_sandbox_policy(),
+            permission_profile: None,
+            model_provider: Some("chat-provider".to_string()),
+            model: turn_context.model_info.slug.clone(),
+            effort: config.model_reasoning_effort,
+            summary: config.model_reasoning_summary,
+            service_tier: None,
+            final_output_json_schema: None,
+            collaboration_mode: None,
+            personality: config.personality,
+        },
+    )
+    .await;
+
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.model_provider_id,
+        "chat-provider"
+    );
+    assert_eq!(
+        state.session_configuration.provider.wire_api,
+        WireApi::ChatCompletions
+    );
+}
+
+#[tokio::test]
+async fn user_input_with_turn_context_updates_model_provider() {
+    let (session, turn_context, _rx) = make_session_and_context_with_auth_and_config_and_rx(
+        CodexAuth::from_api_key("Test API Key"),
+        Vec::new(),
+        |config| {
+            config.model_providers.insert(
+                "chat-provider".to_string(),
+                create_oss_provider_with_base_url(
+                    "https://chat-provider.example/v1",
+                    WireApi::ChatCompletions,
+                ),
+            );
+        },
+    )
+    .await;
+
+    handlers::user_input_or_turn(
+        &session,
+        "sub-1".to_string(),
+        Op::UserInputWithTurnContext {
+            items: vec![UserInput::Text {
+                text: "hello".to_string(),
+                text_elements: Vec::new(),
+            }],
+            environments: None,
+            final_output_json_schema: None,
+            responsesapi_client_metadata: None,
+            cwd: None,
+            approval_policy: None,
+            approvals_reviewer: None,
+            sandbox_policy: None,
+            permission_profile: None,
+            active_permission_profile: None,
+            windows_sandbox_level: None,
+            model: Some(turn_context.model_info.slug.clone()),
+            model_provider: Some("chat-provider".to_string()),
+            effort: None,
+            summary: None,
+            service_tier: None,
+            collaboration_mode: None,
+            personality: None,
+        },
+    )
+    .await;
+
+    let state = session.state.lock().await;
+    assert_eq!(
+        state.session_configuration.model_provider_id,
+        "chat-provider"
+    );
+    assert_eq!(
+        state.session_configuration.provider.wire_api,
+        WireApi::ChatCompletions
     );
 }
 
@@ -5067,6 +5191,7 @@ where
         cwd: config.cwd.clone(),
     }];
     let session_configuration = SessionConfiguration {
+        model_provider_id: config.model_provider_id.clone(),
         provider: config.model_provider.clone(),
         collaboration_mode,
         model_reasoning_summary: config.model_reasoning_summary,

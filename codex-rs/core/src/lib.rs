@@ -8,6 +8,9 @@
 mod apply_patch;
 mod apps;
 mod arc_monitor;
+mod chat_completions;
+#[cfg(test)]
+mod chat_completions_tests;
 mod client;
 mod client_common;
 mod realtime_context;
@@ -41,6 +44,9 @@ mod git_info_tests;
 mod goals;
 mod guardian;
 mod hook_runtime;
+mod inference_broker;
+#[cfg(test)]
+mod inference_broker_tests;
 mod installation_id;
 pub(crate) mod landlock;
 pub use landlock::spawn_command_under_linux_sandbox;

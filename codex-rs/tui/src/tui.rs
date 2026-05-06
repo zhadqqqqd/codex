@@ -3,6 +3,7 @@ use std::future::Future;
 use std::io::IsTerminal;
 use std::io::Result;
 use std::io::Stdout;
+use std::io::Write;
 use std::io::stdin;
 use std::io::stdout;
 use std::panic;
@@ -75,8 +76,12 @@ fn should_emit_notification(condition: NotificationCondition, terminal_focused: 
 
 #[cfg(test)]
 mod tests {
+    use super::Tui;
     use super::should_emit_notification;
+    use crate::custom_terminal::Terminal as CustomTerminal;
+    use crate::test_backend::VT100Backend;
     use codex_config::types::NotificationCondition;
+    use ratatui::layout::Rect;
 
     #[test]
     fn unfocused_notification_condition_is_suppressed_when_focused() {
@@ -100,6 +105,38 @@ mod tests {
             NotificationCondition::Unfocused,
             /*terminal_focused*/ false
         ));
+    }
+
+    #[test]
+    fn resize_reflow_viewport_height_change_bottom_aligns_after_clear_to_origin() {
+        let width = 80;
+        let height = 40;
+        let backend = VT100Backend::new(width, height);
+        let mut terminal = CustomTerminal::with_options(backend).expect("terminal");
+        terminal.set_viewport_area(Rect::new(0, 0, width, 20));
+
+        Tui::update_inline_viewport_for_resize_reflow(
+            &mut terminal,
+            /*height*/ 5,
+            /*is_zellij*/ false,
+        )
+        .expect("viewport update should succeed");
+
+        assert_eq!(terminal.viewport_area, Rect::new(0, 35, width, 5));
+    }
+
+    #[test]
+    fn legacy_viewport_height_change_preserves_bottom_alignment() {
+        let width = 80;
+        let height = 40;
+        let backend = VT100Backend::new(width, height);
+        let mut terminal = CustomTerminal::with_options(backend).expect("terminal");
+        terminal.set_viewport_area(Rect::new(0, 20, width, 20));
+
+        Tui::update_inline_viewport(&mut terminal, /*height*/ 5, /*is_zellij*/ false)
+            .expect("viewport update should succeed");
+
+        assert_eq!(terminal.viewport_area, Rect::new(0, 35, width, 5));
     }
 }
 
@@ -594,17 +631,24 @@ impl Tui {
     /// the viewport would extend past the bottom of the screen. Returns `true` when
     /// the caller must invalidate the diff buffer (Zellij mode), because the scroll
     /// was performed with raw newlines that ratatui cannot track.
-    fn update_inline_viewport(
-        terminal: &mut Terminal,
+    fn update_inline_viewport<B>(
+        terminal: &mut CustomTerminal<B>,
         height: u16,
         is_zellij: bool,
-    ) -> Result<bool> {
+    ) -> Result<bool>
+    where
+        B: Backend + Write,
+    {
         let size = terminal.size()?;
         let mut needs_full_repaint = false;
 
+        let previous_area = terminal.viewport_area;
+        let viewport_was_bottom_aligned =
+            previous_area.bottom() == terminal.last_known_screen_size.height;
         let mut area = terminal.viewport_area;
         area.height = height.min(size.height);
         area.width = size.width;
+        let viewport_height_changed = area.height != previous_area.height;
         if area.bottom() > size.height {
             let scroll_by = area.bottom() - size.height;
             if is_zellij {
@@ -615,6 +659,8 @@ impl Tui {
                     .backend_mut()
                     .scroll_region_up(0..area.top(), scroll_by)?;
             }
+            area.y = size.height - area.height;
+        } else if viewport_height_changed && viewport_was_bottom_aligned {
             area.y = size.height - area.height;
         }
         if area != terminal.viewport_area {
@@ -630,11 +676,14 @@ impl Tui {
     /// newlines at the screen bottom. This is the Zellij-safe alternative to
     /// `scroll_region_up`, which relies on DECSTBM sequences Zellij does not
     /// support.
-    fn scroll_zellij_expanded_viewport(
-        terminal: &mut Terminal,
+    fn scroll_zellij_expanded_viewport<B>(
+        terminal: &mut CustomTerminal<B>,
         size: Size,
         scroll_by: u16,
-    ) -> Result<()> {
+    ) -> Result<()>
+    where
+        B: Backend + Write,
+    {
         crossterm::queue!(
             terminal.backend_mut(),
             crossterm::cursor::MoveTo(0, size.height.saturating_sub(1))
@@ -650,11 +699,14 @@ impl Tui {
     /// Unlike the legacy draw path, this path does not scroll rows above the viewport when the
     /// terminal shrinks. Resize reflow owns rebuilding those rows from transcript source, so
     /// scrolling here would move the viewport once and then replay history into the wrong row.
-    fn update_inline_viewport_for_resize_reflow(
-        terminal: &mut Terminal,
+    fn update_inline_viewport_for_resize_reflow<B>(
+        terminal: &mut CustomTerminal<B>,
         height: u16,
         is_zellij: bool,
-    ) -> Result<bool> {
+    ) -> Result<bool>
+    where
+        B: Backend + Write,
+    {
         let size = terminal.size()?;
         let terminal_height_shrank = size.height < terminal.last_known_screen_size.height;
         let terminal_height_grew = size.height > terminal.last_known_screen_size.height;
@@ -665,6 +717,7 @@ impl Tui {
         let mut area = terminal.viewport_area;
         area.height = height.min(size.height);
         area.width = size.width;
+        let viewport_height_changed = area.height != previous_area.height;
         let mut needs_full_repaint = false;
 
         if area.bottom() > size.height {
@@ -679,7 +732,7 @@ impl Tui {
                 }
             }
             area.y = size.height - area.height;
-        } else if terminal_height_grew && viewport_was_bottom_aligned {
+        } else if viewport_height_changed || (terminal_height_grew && viewport_was_bottom_aligned) {
             area.y = size.height - area.height;
         }
 

@@ -20,6 +20,8 @@ use std::time::Instant;
 
 use codex_features::Feature;
 use color_eyre::eyre::Result;
+use ratatui::layout::Rect;
+use ratatui::layout::Size;
 use ratatui::text::Line;
 
 use super::App;
@@ -224,11 +226,6 @@ impl App {
         } else {
             tui.terminal.clear_scrollback_and_visible_screen_ansi()?;
         }
-        let mut area = tui.terminal.viewport_area;
-        if area.y > 0 {
-            area.y = 0;
-            tui.terminal.set_viewport_area(area);
-        }
         Ok(())
     }
 
@@ -289,8 +286,8 @@ impl App {
     /// because there is no previously emitted width to repair yet.
     pub(super) fn handle_draw_size_change(
         &mut self,
-        size: ratatui::layout::Size,
-        last_known_screen_size: ratatui::layout::Size,
+        size: Size,
+        last_known_screen_size: Size,
         frame_requester: &tui::FrameRequester,
     ) -> bool {
         let width = self.transcript_reflow.note_width(size.width);
@@ -324,6 +321,16 @@ impl App {
         should_rebuild_transcript
     }
 
+    pub(super) fn inline_viewport_height_changed_for_reflow(
+        &self,
+        desired_height: u16,
+        screen_size: Size,
+        viewport_area: Rect,
+    ) -> bool {
+        let target_height = desired_height.min(screen_size.height);
+        target_height != viewport_area.height
+    }
+
     fn maybe_clear_resize_reflow_without_terminal(&mut self) {
         if !self.terminal_resize_reflow_enabled() {
             self.transcript_reflow.clear();
@@ -341,14 +348,28 @@ impl App {
         self.reset_history_emission_state();
     }
 
-    pub(super) fn handle_draw_pre_render(&mut self, tui: &mut tui::Tui) -> Result<()> {
+    pub(super) fn handle_draw_pre_render(
+        &mut self,
+        tui: &mut tui::Tui,
+        desired_height: u16,
+    ) -> Result<()> {
         let size = tui.terminal.size()?;
+        let inline_viewport_height_changed = self.inline_viewport_height_changed_for_reflow(
+            desired_height,
+            size,
+            tui.terminal.viewport_area,
+        );
         let should_rebuild_transcript = self.handle_draw_size_change(
             size,
             tui.terminal.last_known_screen_size,
             &tui.frame_requester(),
         );
-        if should_rebuild_transcript && self.terminal_resize_reflow_enabled() {
+        if inline_viewport_height_changed && self.terminal_resize_reflow_enabled() {
+            self.schedule_immediate_resize_reflow(tui);
+        }
+        if (should_rebuild_transcript || inline_viewport_height_changed)
+            && self.terminal_resize_reflow_enabled()
+        {
             // Resize-sensitive history inserts queued before this frame may be wrapped for the old
             // viewport or targeted at rows no longer visible. Drop them and let resize reflow
             // rebuild from transcript cells.

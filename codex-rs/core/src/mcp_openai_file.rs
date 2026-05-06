@@ -32,6 +32,14 @@ pub(crate) async fn rewrite_mcp_tool_arguments_for_openai_files(
     let Some(arguments) = arguments_value.as_object() else {
         return Ok(Some(arguments_value));
     };
+    if !openai_file_input_params
+        .iter()
+        .any(|field_name| arguments.contains_key(field_name))
+    {
+        return Ok(Some(arguments_value));
+    }
+    ensure_openai_file_upload_allowed(turn_context)?;
+
     let auth = sess.services.auth_manager.auth().await;
     let mut rewritten_arguments = arguments.clone();
 
@@ -53,6 +61,18 @@ pub(crate) async fn rewrite_mcp_tool_arguments_for_openai_files(
     }
 
     Ok(Some(JsonValue::Object(rewritten_arguments)))
+}
+
+fn ensure_openai_file_upload_allowed(turn_context: &TurnContext) -> Result<(), String> {
+    let provider = turn_context.provider.info();
+    if provider.is_openai() {
+        return Ok(());
+    }
+
+    Err(format!(
+        "Codex Apps `openai/fileParams` requires the active model provider to be OpenAI/ChatGPT because local files are uploaded to ChatGPT file storage; active model provider `{}` uses `{}`.",
+        provider.name, provider.wire_api
+    ))
 }
 
 async fn rewrite_argument_value_for_openai_files(
@@ -140,6 +160,9 @@ async fn build_uploaded_local_argument_value(
 mod tests {
     use super::*;
     use crate::session::tests::make_session_and_context;
+    use codex_model_provider::create_model_provider;
+    use codex_model_provider_info::WireApi;
+    use codex_model_provider_info::create_oss_provider_with_base_url;
     use codex_utils_absolute_path::AbsolutePathBuf;
     use pretty_assertions::assert_eq;
     use std::sync::Arc;
@@ -162,6 +185,36 @@ mod tests {
         .expect("rewrite should succeed");
 
         assert_eq!(rewritten, arguments);
+    }
+
+    #[tokio::test]
+    async fn rewrite_mcp_tool_arguments_for_openai_files_rejects_non_openai_provider() {
+        let (mut session, mut turn_context) = make_session_and_context().await;
+        session.services.auth_manager = crate::test_support::auth_manager_from_auth(
+            CodexAuth::create_dummy_chatgpt_auth_for_testing(),
+        );
+        turn_context.provider = create_model_provider(
+            create_oss_provider_with_base_url(
+                "https://api.deepseek.com/v1",
+                WireApi::ChatCompletions,
+            ),
+            /*auth_manager*/ None,
+        );
+
+        let error = rewrite_mcp_tool_arguments_for_openai_files(
+            &session,
+            &turn_context,
+            Some(serde_json::json!({
+                "file": "/tmp/report.csv",
+            })),
+            Some(&["file".to_string()]),
+        )
+        .await
+        .expect_err("non-OpenAI providers must not upload files to ChatGPT storage");
+
+        assert!(error.contains("openai/fileParams"));
+        assert!(error.contains("active model provider"));
+        assert!(error.contains("chat_completions"));
     }
 
     #[tokio::test]

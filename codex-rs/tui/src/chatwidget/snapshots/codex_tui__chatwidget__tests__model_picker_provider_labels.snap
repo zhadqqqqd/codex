@@ -1,0 +1,13 @@
+---
+source: tui/src/chatwidget/tests/popups_and_settings.rs
+expression: popup
+---
+  Select Model and Effort
+  Access legacy models by running codex -m <model_name> or in your config.toml
+
+› 1. gpt-native (current)  gpt-native description
+                           Provider: openai | Native Responses
+  2. deepseek-chat         deepseek-chat description
+                           Provider: deepseek | Chat Completions
+
+  Press enter to confirm or esc to go back

@@ -142,6 +142,7 @@ async fn submit_turn_with_timeout(test: &TestCodex, prompt: &str) -> Result<()> 
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: session_model,
             effort: None,
             summary: None,

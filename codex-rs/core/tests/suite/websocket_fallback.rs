@@ -164,6 +164,7 @@ async fn websocket_fallback_hides_first_websocket_retry_stream_error() -> Result
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: session_configured.model.clone(),
             effort: None,
             summary: None,

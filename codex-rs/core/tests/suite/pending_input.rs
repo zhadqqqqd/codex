@@ -124,6 +124,7 @@ async fn submit_danger_full_access_user_turn(test: &TestCodex, text: &str) {
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: test.session_configured.model.clone(),
             effort: None,
             summary: None,

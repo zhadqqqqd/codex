@@ -533,6 +533,9 @@ pub(crate) enum AppEvent {
     /// Update the current model slug in the running app and widget.
     UpdateModel(String),
 
+    /// Update the current model provider in the running app and widget.
+    UpdateModelProvider(String),
+
     /// Update the active collaboration mask in the running app and widget.
     UpdateCollaborationMode(CollaborationModeMask),
 
@@ -542,6 +545,7 @@ pub(crate) enum AppEvent {
     /// Persist the selected model and reasoning effort to the appropriate config.
     PersistModelSelection {
         model: String,
+        model_provider: Option<String>,
         effort: Option<ReasoningEffort>,
     },
 
@@ -591,6 +595,7 @@ pub(crate) enum AppEvent {
     /// Open the Plan-mode reasoning scope prompt for the selected model/effort.
     OpenPlanReasoningScopePrompt {
         model: String,
+        model_provider: Option<String>,
         effort: Option<ReasoningEffort>,
     },
 

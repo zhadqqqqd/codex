@@ -49,6 +49,7 @@ fn disabled_text_turn(test: &TestCodex, text: &str) -> Op {
         approvals_reviewer: None,
         sandbox_policy,
         permission_profile,
+        model_provider: None,
         model: REQUESTED_MODEL.to_string(),
         effort: test.config.model_reasoning_effort,
         summary: None,

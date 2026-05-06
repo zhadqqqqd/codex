@@ -7923,6 +7923,12 @@
         "model": {
           "type": "string"
         },
+        "modelProvider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "supportedReasoningEfforts": {
           "items": {
             "$ref": "#/definitions/ReasoningEffortOption"
@@ -7943,6 +7949,16 @@
           "anyOf": [
             {
               "$ref": "#/definitions/ModelUpgradeInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wireApi": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ModelWireApi"
             },
             {
               "type": "null"
@@ -8145,6 +8161,25 @@
       ],
       "title": "ModelVerificationNotification",
       "type": "object"
+    },
+    "ModelWireApi": {
+      "description": "Wire API used to reach a model through its provider.",
+      "oneOf": [
+        {
+          "description": "OpenAI Responses API.",
+          "enum": [
+            "responses"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "OpenAI-compatible Chat Completions API.",
+          "enum": [
+            "chat_completions"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "NetworkAccess": {
       "enum": [
@@ -15735,6 +15770,13 @@
         },
         "model": {
           "description": "Override the model for this turn and subsequent turns.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "modelProvider": {
+          "description": "Override the model provider for this turn and subsequent turns.",
           "type": [
             "string",
             "null"

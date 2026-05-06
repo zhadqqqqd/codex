@@ -157,6 +157,7 @@ pub(super) fn apply_accepted_model_migration(
     app_event_tx.send(AppEvent::UpdateReasoningEffort(Some(target_default_effort)));
     app_event_tx.send(AppEvent::PersistModelSelection {
         model: target_model,
+        model_provider: None,
         effort: Some(target_default_effort),
     });
 }

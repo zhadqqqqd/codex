@@ -2453,6 +2453,8 @@ async fn model_picker_hides_show_in_picker_false_models_from_cache() {
         }],
         supports_personality: false,
         additional_speed_tiers: Vec::new(),
+        model_provider: None,
+        wire_api: None,
         is_default: false,
         upgrade: None,
         show_in_picker,
@@ -2474,6 +2476,117 @@ async fn model_picker_hides_show_in_picker_false_models_from_cache() {
     assert!(
         !popup.contains("test-hidden-model"),
         "expected hidden model to be excluded from picker:\n{popup}"
+    );
+}
+
+fn provider_model_preset(slug: &str, provider: &str, wire_api: ModelWireApi) -> ModelPreset {
+    ModelPreset {
+        id: slug.to_string(),
+        model: slug.to_string(),
+        display_name: slug.to_string(),
+        description: format!("{slug} description"),
+        default_reasoning_effort: ReasoningEffortConfig::Medium,
+        supported_reasoning_efforts: vec![ReasoningEffortPreset {
+            effort: ReasoningEffortConfig::Medium,
+            description: "medium".to_string(),
+        }],
+        supports_personality: false,
+        additional_speed_tiers: Vec::new(),
+        model_provider: Some(provider.to_string()),
+        wire_api: Some(wire_api),
+        is_default: false,
+        upgrade: None,
+        show_in_picker: true,
+        availability_nux: None,
+        supported_in_api: true,
+        input_modalities: default_input_modalities(),
+    }
+}
+
+#[tokio::test]
+async fn model_picker_labels_native_and_chat_providers() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("gpt-native")).await;
+    chat.thread_id = Some(ThreadId::new());
+
+    let native = provider_model_preset("gpt-native", "openai", ModelWireApi::Responses);
+    let chat_completions =
+        provider_model_preset("deepseek-chat", "deepseek", ModelWireApi::ChatCompletions);
+
+    chat.open_all_models_popup(vec![native, chat_completions.clone()]);
+
+    let popup = render_bottom_popup(&chat, /*width*/ 90);
+    assert_chatwidget_snapshot!("model_picker_provider_labels", popup);
+    assert!(
+        popup.contains("Native Responses"),
+        "expected Responses label in picker:\n{popup}"
+    );
+    assert!(
+        popup.contains("Chat Completions"),
+        "expected Chat Completions label in picker:\n{popup}"
+    );
+    assert!(
+        popup.contains("Provider: openai") && popup.contains("Provider: deepseek"),
+        "expected provider ids in picker:\n{popup}"
+    );
+
+    chat.handle_key_event(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+    chat.handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_matches!(
+        rx.try_recv(),
+        Ok(AppEvent::OpenReasoningPopup { model })
+            if model.model_provider.as_deref() == Some("deepseek")
+                && model.wire_api == Some(ModelWireApi::ChatCompletions)
+    );
+
+    chat.open_reasoning_popup(chat_completions);
+    let events = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, AppEvent::UpdateModelProvider(provider) if provider == "deepseek")),
+        "expected provider update event; events: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            AppEvent::PersistModelSelection {
+                model,
+                model_provider: Some(provider),
+                effort: Some(ReasoningEffortConfig::Medium),
+            } if model == "deepseek-chat" && provider == "deepseek"
+        )),
+        "expected provider-aware persistence event; events: {events:?}"
+    );
+}
+
+#[tokio::test]
+async fn model_picker_defaults_legacy_native_models_to_openai_provider() {
+    let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(Some("deepseek-chat")).await;
+    chat.thread_id = Some(ThreadId::new());
+    chat.config.model_provider_id = "deepseek".to_string();
+
+    let mut native = provider_model_preset("gpt-native", "openai", ModelWireApi::Responses);
+    native.model_provider = None;
+    native.wire_api = None;
+
+    chat.open_reasoning_popup(native);
+    let events = std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>();
+    assert!(
+        events.iter().any(
+            |event| matches!(event, AppEvent::UpdateModelProvider(provider) if provider == "openai")
+        ),
+        "expected legacy native model to switch provider back to openai; events: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| matches!(
+            event,
+            AppEvent::PersistModelSelection {
+                model,
+                model_provider: Some(provider),
+                effort: Some(ReasoningEffortConfig::Medium),
+            } if model == "gpt-native" && provider == "openai"
+        )),
+        "expected legacy native model persistence to include openai provider; events: {events:?}"
     );
 }
 
@@ -2673,6 +2786,8 @@ async fn single_reasoning_option_skips_selection() {
         supported_reasoning_efforts: single_effort,
         supports_personality: false,
         additional_speed_tiers: Vec::new(),
+        model_provider: None,
+        wire_api: None,
         is_default: false,
         upgrade: None,
         show_in_picker: true,

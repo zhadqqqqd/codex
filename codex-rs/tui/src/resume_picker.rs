@@ -106,7 +106,6 @@ struct PageLoadRequest {
 #[derive(Clone)]
 enum ProviderFilter {
     Any,
-    MatchDefault(String),
 }
 
 type PageLoader = Arc<dyn Fn(PageLoadRequest) + Send + Sync>;
@@ -163,10 +162,8 @@ pub async fn run_resume_picker_with_app_server(
     );
     run_session_picker_with_loader(
         tui,
-        config,
         show_all,
         SessionPickerAction::Resume,
-        is_remote,
         spawn_app_server_page_loader(app_server, cwd_filter, include_non_interactive, bg_tx),
         bg_rx,
     )
@@ -189,10 +186,8 @@ pub async fn run_fork_picker_with_app_server(
     );
     run_session_picker_with_loader(
         tui,
-        config,
         show_all,
         SessionPickerAction::Fork,
-        is_remote,
         spawn_app_server_page_loader(
             app_server, cwd_filter, /*include_non_interactive*/ false, bg_tx,
         ),
@@ -203,19 +198,13 @@ pub async fn run_fork_picker_with_app_server(
 
 async fn run_session_picker_with_loader(
     tui: &mut Tui,
-    config: &Config,
     show_all: bool,
     action: SessionPickerAction,
-    is_remote: bool,
     page_loader: PageLoader,
     bg_rx: mpsc::UnboundedReceiver<BackgroundEvent>,
 ) -> Result<SessionSelection> {
     let alt = AltScreenGuard::enter(tui);
-    let provider_filter = if is_remote {
-        ProviderFilter::Any
-    } else {
-        ProviderFilter::MatchDefault(config.model_provider_id.to_string())
-    };
+    let provider_filter = ProviderFilter::Any;
     // Remote sessions live in the server's filesystem namespace, so the client
     // process cwd is not a meaningful row filter. Local cwd filtering and explicit
     // remote --cd filtering are handled server-side in thread/list.
@@ -1008,8 +997,8 @@ fn thread_list_params(
         sort_key: Some(sort_key),
         sort_direction: None,
         model_providers: match provider_filter {
-            ProviderFilter::Any => None,
-            ProviderFilter::MatchDefault(default_provider) => Some(vec![default_provider]),
+            // Empty provider lists are app-server's explicit "all providers" sentinel.
+            ProviderFilter::Any => Some(Vec::new()),
         },
         source_kinds: (!include_non_interactive)
             .then_some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
@@ -1571,7 +1560,7 @@ mod tests {
     }
 
     #[test]
-    fn local_picker_thread_list_params_include_cwd_filter() {
+    fn local_picker_thread_list_params_include_cwd_filter_and_all_providers() {
         let cwd_filter = picker_cwd_filter(
             Path::new("/tmp/project"),
             /*show_all*/ false,
@@ -1581,11 +1570,12 @@ mod tests {
         let params = thread_list_params(
             Some(String::from("cursor-1")),
             cwd_filter.as_deref(),
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             ThreadSortKey::UpdatedAt,
             /*include_non_interactive*/ false,
         );
 
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(
             params.cwd,
             Some(ThreadListCwdFilter::One(String::from("/tmp/project")))
@@ -1593,7 +1583,7 @@ mod tests {
     }
 
     #[test]
-    fn remote_thread_list_params_omit_provider_filter() {
+    fn remote_thread_list_params_include_all_provider_filter() {
         let params = thread_list_params(
             Some(String::from("cursor-1")),
             Some(Path::new("repo/on/server")),
@@ -1603,7 +1593,7 @@ mod tests {
         );
 
         assert_eq!(params.cursor, Some(String::from("cursor-1")));
-        assert_eq!(params.model_providers, None);
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(
             params.source_kinds,
             Some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode])
@@ -1625,7 +1615,7 @@ mod tests {
         );
 
         assert_eq!(params.cursor, Some(String::from("cursor-1")));
-        assert_eq!(params.model_providers, None);
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(params.source_kinds, None);
     }
 
@@ -1665,7 +1655,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1743,7 +1733,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1775,7 +1765,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1835,7 +1825,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1913,7 +1903,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1942,7 +1932,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -1989,7 +1979,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2028,7 +2018,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2097,7 +2087,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,
@@ -2144,7 +2134,7 @@ mod tests {
         let mut state = PickerState::new(
             FrameRequester::test_dummy(),
             loader,
-            ProviderFilter::MatchDefault(String::from("openai")),
+            ProviderFilter::Any,
             /*show_all*/ true,
             /*filter_cwd*/ None,
             SessionPickerAction::Resume,

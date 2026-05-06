@@ -70,6 +70,12 @@
         "model": {
           "type": "string"
         },
+        "modelProvider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "supportedReasoningEfforts": {
           "items": {
             "$ref": "#/definitions/ReasoningEffortOption"
@@ -90,6 +96,16 @@
           "anyOf": [
             {
               "$ref": "#/definitions/ModelUpgradeInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wireApi": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ModelWireApi"
             },
             {
               "type": "null"
@@ -148,6 +164,25 @@
         "model"
       ],
       "type": "object"
+    },
+    "ModelWireApi": {
+      "description": "Wire API used to reach a model through its provider.",
+      "oneOf": [
+        {
+          "description": "OpenAI Responses API.",
+          "enum": [
+            "responses"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "OpenAI-compatible Chat Completions API.",
+          "enum": [
+            "chat_completions"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "ReasoningEffort": {
       "description": "See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning",

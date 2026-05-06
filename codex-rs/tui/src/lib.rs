@@ -632,8 +632,8 @@ async fn lookup_latest_session_target_with_app_server(
 }
 
 fn latest_session_lookup_params(
-    is_remote: bool,
-    config: &Config,
+    _is_remote: bool,
+    _config: &Config,
     cwd_filter: Option<&Path>,
     include_non_interactive: bool,
 ) -> ThreadListParams {
@@ -642,11 +642,8 @@ fn latest_session_lookup_params(
         limit: Some(1),
         sort_key: Some(AppServerThreadSortKey::UpdatedAt),
         sort_direction: None,
-        model_providers: if is_remote {
-            None
-        } else {
-            Some(vec![config.model_provider_id.clone()])
-        },
+        // Empty provider lists are app-server's explicit "all providers" sentinel.
+        model_providers: Some(Vec::new()),
         source_kinds: (!include_non_interactive)
             .then_some(vec![ThreadSourceKind::Cli, ThreadSourceKind::VsCode]),
         archived: Some(false),
@@ -1826,7 +1823,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn latest_session_lookup_params_keep_local_filters_for_embedded_sessions()
+    async fn latest_session_lookup_params_keep_local_cwd_and_all_provider_filter_for_embedded_sessions()
     -> std::io::Result<()> {
         let temp_dir = TempDir::new()?;
         let config = build_config(&temp_dir).await?;
@@ -1839,7 +1836,7 @@ mod tests {
             /*include_non_interactive*/ false,
         );
 
-        assert_eq!(params.model_providers, Some(vec![config.model_provider_id]));
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(
             params.cwd,
             Some(ThreadListCwdFilter::One(cwd.to_string_lossy().to_string()))
@@ -1848,7 +1845,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn latest_session_lookup_params_omit_local_filters_for_remote_sessions()
+    async fn latest_session_lookup_params_include_all_provider_filter_for_remote_sessions()
     -> std::io::Result<()> {
         let temp_dir = TempDir::new()?;
         let config = build_config(&temp_dir).await?;
@@ -1858,7 +1855,7 @@ mod tests {
             /*include_non_interactive*/ false,
         );
 
-        assert_eq!(params.model_providers, None);
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(params.cwd, None);
         Ok(())
     }
@@ -1877,7 +1874,7 @@ mod tests {
             /*include_non_interactive*/ false,
         );
 
-        assert_eq!(params.model_providers, None);
+        assert_eq!(params.model_providers, Some(Vec::<String>::new()));
         assert_eq!(
             params.cwd,
             Some(ThreadListCwdFilter::One(String::from("repo/on/server")))
@@ -2003,7 +2000,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lookup_session_target_by_name_uses_backend_title_search() -> color_eyre::Result<()> {
+    async fn lookup_session_target_by_name_searches_all_model_providers() -> color_eyre::Result<()>
+    {
         Box::pin(async {
             let temp_dir = TempDir::new()?;
             let config = build_config(&temp_dir).await?;
@@ -2040,7 +2038,7 @@ mod tests {
                     .expect("cli session source should deserialize"),
             );
             builder.cwd = session_cwd;
-            let mut metadata = builder.build(config.model_provider_id.as_str());
+            let mut metadata = builder.build("other-provider");
             metadata.title = "saved-session".to_string();
             metadata.first_user_message = Some("preview text".to_string());
             state_runtime

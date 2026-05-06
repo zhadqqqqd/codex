@@ -87,6 +87,7 @@ async fn codex_returns_json_result(model: String) -> anyhow::Result<()> {
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model,
             effort: None,
             summary: None,

@@ -800,15 +800,14 @@ async fn turn_start_rejects_unknown_environment_before_starting_turn() -> Result
 }
 
 #[tokio::test]
-async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<()> {
+async fn turn_start_emits_notifications_and_accepts_model_and_provider_override() -> Result<()> {
     // Provide a mock server and config so model wiring is valid.
-    // Three Codex turns hit the mock model (session start + two turn/start calls).
-    let responses = vec![
-        create_final_assistant_message_sse_response("Done")?,
-        create_final_assistant_message_sse_response("Done")?,
-        create_final_assistant_message_sse_response("Done")?,
-    ];
-    let server = create_mock_responses_server_sequence_unchecked(responses).await;
+    // The default provider handles the first turn. The second turn explicitly
+    // switches to the alternate provider below.
+    let responses = vec![create_final_assistant_message_sse_response("Done")?];
+    let server = create_mock_responses_server_sequence(responses).await;
+    let alternate_responses = vec![create_final_assistant_message_sse_response("Done")?];
+    let alternate_server = create_mock_responses_server_sequence(alternate_responses).await;
 
     let codex_home = TempDir::new()?;
     create_config_toml(
@@ -817,6 +816,21 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
         "never",
         &BTreeMap::from([(Feature::Personality, true)]),
     )?;
+    let config_path = codex_home.path().join("config.toml");
+    let mut config_toml = std::fs::read_to_string(&config_path)?;
+    config_toml.push_str(&format!(
+        r#"
+
+[model_providers.alt_provider]
+name = "Alternate provider for test"
+base_url = "{}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+"#,
+        alternate_server.uri()
+    ));
+    std::fs::write(config_path, config_toml)?;
 
     let mut mcp = McpProcess::new(codex_home.path()).await?;
     timeout(DEFAULT_READ_TIMEOUT, mcp.initialize()).await??;
@@ -883,7 +897,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
     assert_eq!(completed.turn.id, turn.id);
     assert_eq!(completed.turn.status, TurnStatus::Completed);
 
-    // Send a second turn that exercises the overrides path: change the model.
+    // Send a second turn that exercises the overrides path: change provider and model.
     let turn_req2 = mcp
         .send_turn_start_request(TurnStartParams {
             thread_id: thread.id.clone(),
@@ -891,6 +905,7 @@ async fn turn_start_emits_notifications_and_accepts_model_override() -> Result<(
                 text: "Second".to_string(),
                 text_elements: Vec::new(),
             }],
+            model_provider: Some("alt_provider".to_string()),
             model: Some("mock-model-override".to_string()),
             ..Default::default()
         })
@@ -1815,6 +1830,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
                 exclude_slash_tmp: false,
             }),
             permissions: None,
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             summary: Some(ReasoningSummary::Auto),
@@ -1851,6 +1867,7 @@ async fn turn_start_updates_sandbox_and_cwd_between_turns_v2() -> Result<()> {
             approvals_reviewer: None,
             sandbox_policy: Some(codex_app_server_protocol::SandboxPolicy::DangerFullAccess),
             permissions: None,
+            model_provider: None,
             model: Some("mock-model".to_string()),
             effort: Some(ReasoningEffort::Medium),
             summary: Some(ReasoningSummary::Auto),

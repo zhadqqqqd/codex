@@ -4075,6 +4075,27 @@ async fn height_shrink_schedules_resize_reflow() {
     assert!(app.transcript_reflow.has_pending_reflow());
 }
 
+#[tokio::test]
+async fn inline_viewport_height_change_requires_resize_reflow() {
+    let (mut app, _rx, _op_rx) = make_test_app_with_channels().await;
+    enable_terminal_resize_reflow(&mut app);
+
+    assert!(app.inline_viewport_height_changed_for_reflow(
+        /*desired_height*/ 4,
+        ratatui::layout::Size::new(/*width*/ 118, /*height*/ 35),
+        ratatui::layout::Rect::new(
+            /*x*/ 0, /*y*/ 25, /*width*/ 118, /*height*/ 10
+        ),
+    ));
+    assert!(!app.inline_viewport_height_changed_for_reflow(
+        /*desired_height*/ 10,
+        ratatui::layout::Size::new(/*width*/ 118, /*height*/ 35),
+        ratatui::layout::Rect::new(
+            /*x*/ 0, /*y*/ 25, /*width*/ 118, /*height*/ 10
+        ),
+    ));
+}
+
 fn test_turn(turn_id: &str, status: TurnStatus, items: Vec<ThreadItem>) -> Turn {
     Turn {
         id: turn_id.to_string(),

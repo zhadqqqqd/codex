@@ -62,6 +62,7 @@ fn disabled_plan_turn(
         approvals_reviewer: None,
         sandbox_policy,
         permission_profile,
+        model_provider: None,
         model,
         effort: None,
         summary: None,

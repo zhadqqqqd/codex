@@ -525,6 +525,7 @@ async fn mcp_image_output_preserves_image_and_no_text_summary() -> Result<()> {
             approvals_reviewer: None,
             sandbox_policy,
             permission_profile: Some(permission_profile),
+            model_provider: None,
             model: session_model,
             effort: None,
             summary: None,

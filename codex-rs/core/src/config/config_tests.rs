@@ -4642,6 +4642,28 @@ async fn set_model_updates_profile() -> anyhow::Result<()> {
 }
 
 #[tokio::test]
+async fn set_model_provider_updates_profile() -> anyhow::Result<()> {
+    let codex_home = TempDir::new()?;
+
+    ConfigEditsBuilder::new(codex_home.path())
+        .with_profile(Some("dev"))
+        .set_model_provider(Some("deepseek"))
+        .apply()
+        .await?;
+
+    let serialized = tokio::fs::read_to_string(codex_home.path().join(CONFIG_TOML_FILE)).await?;
+    let parsed: ConfigToml = toml::from_str(&serialized)?;
+    let profile = parsed
+        .profiles
+        .get("dev")
+        .expect("profile should be created");
+
+    assert_eq!(profile.model_provider.as_deref(), Some("deepseek"));
+
+    Ok(())
+}
+
+#[tokio::test]
 async fn set_model_updates_existing_profile() -> anyhow::Result<()> {
     let codex_home = TempDir::new()?;
     let config_path = codex_home.path().join(CONFIG_TOML_FILE);

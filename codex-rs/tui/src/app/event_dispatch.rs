@@ -713,6 +713,20 @@ impl App {
             AppEvent::UpdateModel(model) => {
                 self.chat_widget.set_model(&model);
             }
+            AppEvent::UpdateModelProvider(model_provider_id) => {
+                self.config.model_provider_id = model_provider_id.clone();
+                let provider = self.config.model_providers.get(&model_provider_id).cloned();
+                if let Some(provider) = provider.clone() {
+                    self.config.model_provider = provider;
+                } else {
+                    tracing::warn!(
+                        model_provider_id = %model_provider_id,
+                        "selected model provider is not present in config"
+                    );
+                }
+                self.chat_widget
+                    .set_model_provider(&model_provider_id, provider);
+            }
             AppEvent::UpdateCollaborationMode(mask) => {
                 self.chat_widget.set_collaboration_mask(mask);
             }
@@ -734,9 +748,13 @@ impl App {
             AppEvent::OpenReasoningPopup { model } => {
                 self.chat_widget.open_reasoning_popup(model);
             }
-            AppEvent::OpenPlanReasoningScopePrompt { model, effort } => {
+            AppEvent::OpenPlanReasoningScopePrompt {
+                model,
+                model_provider,
+                effort,
+            } => {
                 self.chat_widget
-                    .open_plan_reasoning_scope_prompt(model, effort);
+                    .open_plan_reasoning_scope_prompt(model, model_provider, effort);
             }
             AppEvent::OpenAllModelsPopup { models } => {
                 self.chat_widget.open_all_models_popup(models);
@@ -1140,11 +1158,16 @@ impl App {
                     let _ = (preset, mode);
                 }
             }
-            AppEvent::PersistModelSelection { model, effort } => {
+            AppEvent::PersistModelSelection {
+                model,
+                model_provider,
+                effort,
+            } => {
                 let profile = self.active_profile.as_deref();
                 match ConfigEditsBuilder::new(&self.config.codex_home)
                     .with_profile(profile)
                     .set_model(Some(model.as_str()), effort)
+                    .set_model_provider(model_provider.as_deref())
                     .apply()
                     .await
                 {
@@ -1157,6 +1180,10 @@ impl App {
                         if let Some(label) = Self::reasoning_label_for(&model, effort) {
                             message.push(' ');
                             message.push_str(label);
+                        }
+                        if let Some(model_provider) = model_provider {
+                            message.push_str(" via ");
+                            message.push_str(&model_provider);
                         }
                         if let Some(profile) = profile {
                             message.push_str(" for ");

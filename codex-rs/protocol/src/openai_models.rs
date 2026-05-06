@@ -20,6 +20,7 @@ use crate::config_types::ReasoningSummary;
 use crate::config_types::Verbosity;
 
 const PERSONALITY_PLACEHOLDER: &str = "{{ personality }}";
+const NATIVE_OPENAI_MODEL_PROVIDER_ID: &str = "openai";
 pub const SPEED_TIER_FAST: &str = "fast";
 
 /// See https://platform.openai.com/docs/guides/reasoning?api-mode=responses#get-started-with-reasoning
@@ -83,6 +84,17 @@ pub enum InputModality {
     Image,
 }
 
+/// Wire API used to reach a model through its provider.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, TS, JsonSchema, PartialEq, Eq, Display)]
+#[serde(rename_all = "snake_case")]
+#[strum(serialize_all = "snake_case")]
+pub enum ModelWireApi {
+    /// OpenAI Responses API.
+    Responses,
+    /// OpenAI-compatible Chat Completions API.
+    ChatCompletions,
+}
+
 /// Backward-compatible default when `input_modalities` is omitted on the wire.
 ///
 /// Legacy payloads predate modality metadata, so we conservatively assume both text and images are
@@ -136,6 +148,12 @@ pub struct ModelPreset {
     /// Additional speed tiers this model can run with beyond the standard path.
     #[serde(default)]
     pub additional_speed_tiers: Vec<String>,
+    /// Provider id used to reach this model, when the catalog is provider-aware.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model_provider: Option<String>,
+    /// Wire API expected by the provider for this model.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wire_api: Option<ModelWireApi>,
     /// Whether this is the default model for new users.
     pub is_default: bool,
     /// recommended upgrade model
@@ -442,6 +460,8 @@ impl From<ModelInfo> for ModelPreset {
             supported_reasoning_efforts: info.supported_reasoning_levels.clone(),
             supports_personality,
             additional_speed_tiers: info.additional_speed_tiers,
+            model_provider: Some(NATIVE_OPENAI_MODEL_PROVIDER_ID.to_string()),
+            wire_api: Some(ModelWireApi::Responses),
             is_default: false, // default is the highest priority available model
             upgrade: info.upgrade.as_ref().map(|upgrade| ModelUpgrade {
                 id: upgrade.model.clone(),

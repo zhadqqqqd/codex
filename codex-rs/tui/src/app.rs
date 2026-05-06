@@ -1086,7 +1086,8 @@ See the Codex keymap documentation for supported actions and examples."
     ) -> Result<AppRunControl> {
         let terminal_resize_reflow_enabled = self.terminal_resize_reflow_enabled();
         if terminal_resize_reflow_enabled && matches!(event, TuiEvent::Draw | TuiEvent::Resize) {
-            self.handle_draw_pre_render(tui)?;
+            let desired_height = self.chat_widget.desired_height(tui.terminal.size()?.width);
+            self.handle_draw_pre_render(tui, desired_height)?;
         } else if matches!(event, TuiEvent::Draw | TuiEvent::Resize) {
             let size = tui.terminal.size()?;
             if size != tui.terminal.last_known_screen_size {

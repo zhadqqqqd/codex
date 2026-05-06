@@ -497,6 +497,11 @@ pub enum Op {
         #[serde(skip_serializing_if = "Option::is_none")]
         model: Option<String>,
 
+        /// Updated model provider id. When set, requests are routed through
+        /// that provider.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
+
         /// Updated reasoning effort (honored only for reasoning-capable models).
         ///
         /// Use `Some(Some(_))` to set a specific effort, `Some(None)` to clear
@@ -552,6 +557,11 @@ pub enum Op {
         /// projection.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         permission_profile: Option<PermissionProfile>,
+
+        /// Model provider id to use for this turn. When omitted, the configured
+        /// session provider is used.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
 
         /// Must be a valid model slug for the configured client session
         /// associated with this conversation.
@@ -634,6 +644,10 @@ pub enum Op {
         /// automatically.
         #[serde(skip_serializing_if = "Option::is_none")]
         model: Option<String>,
+
+        /// Updated model provider id for subsequent turns.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        model_provider: Option<String>,
 
         /// Updated reasoning effort (honored only for reasoning-capable models).
         ///

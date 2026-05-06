@@ -360,9 +360,12 @@ use crate::workspace_command::WorkspaceCommandRunner;
 use chrono::Local;
 use codex_app_server_protocol::AskForApproval;
 use codex_file_search::FileMatch;
+use codex_model_provider_info::ModelProviderInfo;
+use codex_model_provider_info::OPENAI_PROVIDER_ID;
 use codex_protocol::models::PermissionProfile;
 use codex_protocol::openai_models::InputModality;
 use codex_protocol::openai_models::ModelPreset;
+use codex_protocol::openai_models::ModelWireApi;
 use codex_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 use codex_protocol::plan_tool::StepStatus;
 use codex_protocol::plan_tool::UpdatePlanArgs;
@@ -5853,6 +5856,7 @@ impl ChatWidget {
             AskForApproval::from(self.config.permissions.approval_policy.value()),
             permission_profile,
             effective_mode.model().to_string(),
+            Some(self.config.model_provider_id.clone()),
             effective_mode.reasoning_effort(),
             /*summary*/ None,
             service_tier,
@@ -7656,6 +7660,44 @@ impl ChatWidget {
         Some(trimmed.to_string())
     }
 
+    fn model_wire_api_label(wire_api: ModelWireApi) -> &'static str {
+        match wire_api {
+            ModelWireApi::Responses => "Native Responses",
+            ModelWireApi::ChatCompletions => "Chat Completions",
+        }
+    }
+
+    fn model_provider_details(preset: &ModelPreset) -> Option<String> {
+        let mut parts = Vec::new();
+        if let Some(model_provider) = preset.model_provider.as_deref() {
+            parts.push(format!("Provider: {model_provider}"));
+        }
+        if let Some(wire_api) = preset.wire_api {
+            parts.push(Self::model_wire_api_label(wire_api).to_string());
+        }
+        (!parts.is_empty()).then(|| parts.join(" | "))
+    }
+
+    fn model_picker_description(preset: &ModelPreset) -> Option<String> {
+        let description = (!preset.description.is_empty()).then(|| preset.description.clone());
+        let details = Self::model_provider_details(preset);
+        match (description, details) {
+            (Some(description), Some(details)) => Some(format!("{description}\n{details}")),
+            (Some(description), None) => Some(description),
+            (None, Some(details)) => Some(details),
+            (None, None) => None,
+        }
+    }
+
+    fn model_provider_for_selection(&self, preset: &ModelPreset) -> Option<String> {
+        preset.model_provider.clone().or_else(|| {
+            self.config
+                .model_providers
+                .contains_key(OPENAI_PROVIDER_ID)
+                .then(|| OPENAI_PROVIDER_ID.to_string())
+        })
+    }
+
     pub(crate) fn open_model_popup_with_presets(&mut self, presets: Vec<ModelPreset>) {
         let presets: Vec<ModelPreset> = presets
             .into_iter()
@@ -7682,15 +7724,16 @@ impl ChatWidget {
         let mut items: Vec<SelectionItem> = auto_presets
             .into_iter()
             .map(|preset| {
-                let description =
-                    (!preset.description.is_empty()).then_some(preset.description.clone());
+                let description = Self::model_picker_description(&preset);
                 let model = preset.model.clone();
                 let should_prompt_plan_mode_scope = self.should_prompt_plan_mode_reasoning_scope(
                     model.as_str(),
                     Some(preset.default_reasoning_effort),
                 );
+                let model_provider = self.model_provider_for_selection(&preset);
                 let actions = Self::model_selection_actions(
                     model.clone(),
+                    model_provider,
                     Some(preset.default_reasoning_effort),
                     should_prompt_plan_mode_scope,
                 );
@@ -7765,8 +7808,7 @@ impl ChatWidget {
 
         let mut items: Vec<SelectionItem> = Vec::new();
         for preset in presets.into_iter() {
-            let description =
-                (!preset.description.is_empty()).then_some(preset.description.to_string());
+            let description = Self::model_picker_description(&preset);
             let is_current = preset.model.as_str() == self.current_model();
             let single_supported_effort = preset.supported_reasoning_efforts.len() == 1;
             let preset_for_action = preset.clone();
@@ -7847,6 +7889,7 @@ impl ChatWidget {
 
     fn model_selection_actions(
         model_for_action: String,
+        model_provider_for_action: Option<String>,
         effort_for_action: Option<ReasoningEffortConfig>,
         should_prompt_plan_mode_scope: bool,
     ) -> Vec<SelectionAction> {
@@ -7854,15 +7897,20 @@ impl ChatWidget {
             if should_prompt_plan_mode_scope {
                 tx.send(AppEvent::OpenPlanReasoningScopePrompt {
                     model: model_for_action.clone(),
+                    model_provider: model_provider_for_action.clone(),
                     effort: effort_for_action,
                 });
                 return;
             }
 
+            if let Some(model_provider) = model_provider_for_action.as_ref() {
+                tx.send(AppEvent::UpdateModelProvider(model_provider.clone()));
+            }
             tx.send(AppEvent::UpdateModel(model_for_action.clone()));
             tx.send(AppEvent::UpdateReasoningEffort(effort_for_action));
             tx.send(AppEvent::PersistModelSelection {
                 model: model_for_action.clone(),
+                model_provider: model_provider_for_action.clone(),
                 effort: effort_for_action,
             });
         })]
@@ -7891,6 +7939,7 @@ impl ChatWidget {
     pub(crate) fn open_plan_reasoning_scope_prompt(
         &mut self,
         model: String,
+        model_provider: Option<String>,
         effort: Option<ReasoningEffortConfig>,
     ) {
         let reasoning_phrase = match effort {
@@ -7930,19 +7979,27 @@ impl ChatWidget {
 
         let plan_only_actions: Vec<SelectionAction> = vec![Box::new({
             let model = model.clone();
+            let model_provider = model_provider.clone();
             move |tx| {
+                if let Some(model_provider) = model_provider.as_ref() {
+                    tx.send(AppEvent::UpdateModelProvider(model_provider.clone()));
+                }
                 tx.send(AppEvent::UpdateModel(model.clone()));
                 tx.send(AppEvent::UpdatePlanModeReasoningEffort(effort));
                 tx.send(AppEvent::PersistPlanModeReasoningEffort(effort));
             }
         })];
         let all_modes_actions: Vec<SelectionAction> = vec![Box::new(move |tx| {
+            if let Some(model_provider) = model_provider.as_ref() {
+                tx.send(AppEvent::UpdateModelProvider(model_provider.clone()));
+            }
             tx.send(AppEvent::UpdateModel(model.clone()));
             tx.send(AppEvent::UpdateReasoningEffort(effort));
             tx.send(AppEvent::UpdatePlanModeReasoningEffort(effort));
             tx.send(AppEvent::PersistPlanModeReasoningEffort(effort));
             tx.send(AppEvent::PersistModelSelection {
                 model: model.clone(),
+                model_provider: model_provider.clone(),
                 effort,
             });
         })];
@@ -7977,6 +8034,7 @@ impl ChatWidget {
     /// Open a popup to choose the reasoning effort (stage 2) for the given model.
     pub(crate) fn open_reasoning_popup(&mut self, preset: ModelPreset) {
         let default_effort: ReasoningEffortConfig = preset.default_reasoning_effort;
+        let model_provider = self.model_provider_for_selection(&preset);
         let supported = preset.supported_reasoning_efforts;
         let in_plan_mode =
             self.collaboration_modes_enabled() && self.active_mode_kind() == ModeKind::Plan;
@@ -8029,10 +8087,11 @@ impl ChatWidget {
                 self.app_event_tx
                     .send(AppEvent::OpenPlanReasoningScopePrompt {
                         model: selected_model,
+                        model_provider,
                         effort: selected_effort,
                     });
             } else {
-                self.apply_model_and_effort(selected_model, selected_effort);
+                self.apply_model_and_effort(selected_model, model_provider, selected_effort);
             }
             return;
         }
@@ -8097,6 +8156,7 @@ impl ChatWidget {
             };
 
             let model_for_action = model_slug.clone();
+            let model_provider_for_action = model_provider.clone();
             let choice_effort = choice.stored;
             let should_prompt_plan_mode_scope =
                 self.should_prompt_plan_mode_reasoning_scope(model_slug.as_str(), choice_effort);
@@ -8104,13 +8164,18 @@ impl ChatWidget {
                 if should_prompt_plan_mode_scope {
                     tx.send(AppEvent::OpenPlanReasoningScopePrompt {
                         model: model_for_action.clone(),
+                        model_provider: model_provider_for_action.clone(),
                         effort: choice_effort,
                     });
                 } else {
+                    if let Some(model_provider) = model_provider_for_action.as_ref() {
+                        tx.send(AppEvent::UpdateModelProvider(model_provider.clone()));
+                    }
                     tx.send(AppEvent::UpdateModel(model_for_action.clone()));
                     tx.send(AppEvent::UpdateReasoningEffort(choice_effort));
                     tx.send(AppEvent::PersistModelSelection {
                         model: model_for_action.clone(),
+                        model_provider: model_provider_for_action.clone(),
                         effort: choice_effort,
                     });
                 }
@@ -8155,17 +8220,30 @@ impl ChatWidget {
     fn apply_model_and_effort_without_persist(
         &self,
         model: String,
+        model_provider: Option<String>,
         effort: Option<ReasoningEffortConfig>,
     ) {
+        if let Some(model_provider) = model_provider {
+            self.app_event_tx
+                .send(AppEvent::UpdateModelProvider(model_provider));
+        }
         self.app_event_tx.send(AppEvent::UpdateModel(model));
         self.app_event_tx
             .send(AppEvent::UpdateReasoningEffort(effort));
     }
 
-    fn apply_model_and_effort(&self, model: String, effort: Option<ReasoningEffortConfig>) {
-        self.apply_model_and_effort_without_persist(model.clone(), effort);
-        self.app_event_tx
-            .send(AppEvent::PersistModelSelection { model, effort });
+    fn apply_model_and_effort(
+        &self,
+        model: String,
+        model_provider: Option<String>,
+        effort: Option<ReasoningEffortConfig>,
+    ) {
+        self.apply_model_and_effort_without_persist(model.clone(), model_provider.clone(), effort);
+        self.app_event_tx.send(AppEvent::PersistModelSelection {
+            model,
+            model_provider,
+            effort,
+        });
     }
 
     /// Open the permissions popup.
@@ -9350,6 +9428,18 @@ impl ChatWidget {
             mask.model = Some(model.to_string());
         }
         self.refresh_model_dependent_surfaces();
+    }
+
+    /// Set the model provider in the widget's config copy.
+    pub(crate) fn set_model_provider(
+        &mut self,
+        model_provider_id: &str,
+        provider: Option<ModelProviderInfo>,
+    ) {
+        self.config.model_provider_id = model_provider_id.to_string();
+        if let Some(provider) = provider {
+            self.config.model_provider = provider;
+        }
     }
 
     fn set_service_tier_selection(&mut self, service_tier: Option<ServiceTier>) {

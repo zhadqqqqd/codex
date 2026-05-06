@@ -154,6 +154,7 @@ async fn submit_turn(
             approvals_reviewer,
             sandbox_policy,
             permission_profile,
+            model_provider: None,
             model: session_model,
             effort: None,
             summary: None,
